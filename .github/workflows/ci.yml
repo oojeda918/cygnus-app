@@ -45,7 +45,6 @@ jobs:
       - run: npm run build
         env:
           VITE_ENTORNO: pruebas
-          VITE_SUPABASE_PUBLICABLE_PRUEBAS: ${{ vars.SUPABASE_PUBLICABLE_PRUEBAS }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

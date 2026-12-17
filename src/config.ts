@@ -12,11 +12,11 @@ interface ConfigSupabase {
 const PROYECTOS: Record<Entorno, ConfigSupabase> = {
   pruebas: {
     url: 'https://ibhmxabugjilwsykcoqm.supabase.co',
-    llavePublicable: import.meta.env.VITE_SUPABASE_PUBLICABLE_PRUEBAS ?? '',
+    llavePublicable: import.meta.env.VITE_SUPABASE_PUBLICABLE_PRUEBAS || 'sb_publishable_PcEXn72RA9H5tZDFZoPUfw_HYhjH3SC',
   },
   monbo: {
     url: 'https://zroctcwynyfltkwvxvcn.supabase.co',
-    llavePublicable: import.meta.env.VITE_SUPABASE_PUBLICABLE_MONBO ?? '',
+    llavePublicable: import.meta.env.VITE_SUPABASE_PUBLICABLE_MONBO || 'sb_publishable_K-VYKpvGteVGklb5pD5EfA_DphPIbn8',
   },
 };
 
