@@ -1,0 +1,26 @@
+// T004 · Direcciones y llaves PÚBLICAS de cada proyecto de Supabase.
+// La llave publicable (sb_publishable_…) está hecha para ir en la página: la seguridad vive en las reglas
+// de la base de datos (constitución V). La llave secreta NUNCA va aquí: solo en los secretos de Supabase y GitHub.
+
+export type Entorno = 'pruebas' | 'monbo';
+
+interface ConfigSupabase {
+  url: string;
+  llavePublicable: string;
+}
+
+const PROYECTOS: Record<Entorno, ConfigSupabase> = {
+  pruebas: {
+    url: 'https://ibhmxabugjilwsykcoqm.supabase.co',
+    llavePublicable: import.meta.env.VITE_SUPABASE_PUBLICABLE_PRUEBAS ?? '',
+  },
+  monbo: {
+    url: 'https://zroctcwynyfltkwvxvcn.supabase.co',
+    llavePublicable: import.meta.env.VITE_SUPABASE_PUBLICABLE_MONBO ?? '',
+  },
+};
+
+// Etapas (constitución X): primero se publica contra `pruebas`; `monbo` solo con la carga real aprobada (T065).
+export const ENTORNO: Entorno = import.meta.env.VITE_ENTORNO === 'monbo' ? 'monbo' : 'pruebas';
+
+export const supabaseConfig = (): ConfigSupabase => PROYECTOS[ENTORNO];

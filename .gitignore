@@ -1,0 +1,14 @@
+node_modules/
+dist/
+coverage/
+playwright-report/
+test-results/
+# Nunca subir secretos ni datos reales (constitución, regla 6; revisión A4)
+.env
+.env.*
+!.env.example
+*.sql.gz
+*.dump
+*.csv
+datos-reales/
+supabase/.temp/
