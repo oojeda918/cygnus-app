@@ -29,6 +29,8 @@ function textoAlerta(a: Resumen['alertas'][number]): string {
     case 'correccion_pedida': return `${d.quien} pide corregir: ${d.motivo}`;
     case 'cliente_nuevo': return `${d.quien} creó el cliente ${d.cliente}`;
     case 'proveedor_nuevo': return `${d.quien} creó el proveedor ${d.proveedor}`;
+    case 'pago_turno_doble': return `${d.quien} pagó otro turno hoy a ${d.persona} (${pesos(d.valor as number)}): ya tenía un pago de turno este día`;
+    case 'pago_turno_propio': return `${d.quien} se pagó su propio turno: ${pesos(d.valor as number)}`;
     case 'producto_nuevo': return `${d.quien} creó el producto ${d.producto} a ${pesos(d.precio as number)}: revisa el precio y la categoría`;
     default: return a.tipo;
   }

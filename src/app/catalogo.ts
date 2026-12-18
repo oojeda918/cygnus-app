@@ -5,10 +5,10 @@ import { exigirYo } from './sesion';
 export interface Producto { id: string; nombre: string; categoria_id: string; activo: boolean }
 export interface CategoriaProducto { id: string; nombre: string; orden: number; activa: boolean }
 export interface Precio { id: string; producto_id: string; sede_id: string; precio: number; activo_en_sede: boolean; favorito: boolean; orden: number }
-export interface Bolsillo { id: string; sede_id: string | null; nombre: string; orden: number; activo: boolean }
+export interface Bolsillo { id: string; sede_id: string | null; nombre: string; orden: number; activo: boolean; es_efectivo: boolean }
 export interface GrupoSalida { id: string; nombre: string; orden: number; archivado: boolean }
 export interface CategoriaSalida { id: string; grupo_id: string; nombre: string; rol_sistema: string | null; exige_concepto: boolean; archivada: boolean }
-export interface Persona { id: string; nombre: string; perfil: string; sede_id: string | null; usuario: string | null; valor_turno: number | null; activa: boolean; debe_cambiar_clave: boolean }
+export interface Persona { id: string; nombre: string; perfil: string; sede_id: string | null; usuario: string | null; valor_turno: number | null; activa: boolean; debe_cambiar_clave: boolean; celular: string | null }
 export interface Proveedor { id: string; nombre: string; celular: string | null; dias_credito: number; activo: boolean }
 export interface Cliente { id: string; nombre: string; celular: string | null; cupo: number | null; activo: boolean }
 export interface Presentacion { id: string; producto_id: string; nombre: string; unidades: number; activa: boolean; estado: string }
@@ -38,10 +38,10 @@ export async function cargarCatalogo(): Promise<Catalogo> {
       leer<Producto>('productos', 'id,nombre,categoria_id,activo', 'nombre'),
       leer<CategoriaProducto>('categorias_producto', 'id,nombre,orden,activa', 'orden'),
       leer<Precio>('precios_sede', 'id,producto_id,sede_id,precio,activo_en_sede,favorito,orden'),
-      leer<Bolsillo>('bolsillos', 'id,sede_id,nombre,orden,activo', 'orden'),
+      leer<Bolsillo>('bolsillos', 'id,sede_id,nombre,orden,activo,es_efectivo', 'orden'),
       leer<GrupoSalida>('grupos_salida', 'id,nombre,orden,archivado', 'orden'),
       leer<CategoriaSalida>('categorias_salida', 'id,grupo_id,nombre,rol_sistema,exige_concepto,archivada', 'nombre'),
-      leer<Persona>('personas', 'id,nombre,perfil,sede_id,usuario,valor_turno,activa,debe_cambiar_clave', 'nombre'),
+      leer<Persona>('personas', 'id,nombre,perfil,sede_id,usuario,valor_turno,activa,debe_cambiar_clave,celular', 'nombre'),
       leer<Proveedor>('proveedores', 'id,nombre,celular,dias_credito,activo', 'nombre'),
       leer<Cliente>('clientes', 'id,nombre,celular,cupo,activo', 'nombre'),
       leer<Presentacion>('presentaciones', 'id,producto_id,nombre,unidades,activa,estado', 'unidades'),

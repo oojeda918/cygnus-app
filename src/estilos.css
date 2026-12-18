@@ -233,3 +233,6 @@ input.grande-num { height: 52px; font-size: 20px; font-weight: 700; text-align: 
 .zona-agregar { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--gris); padding-top: 12px; margin-top: 4px; } .seccion-pago { display: flex; flex-direction: column; gap: 14px; }
 .espacio-pulgar { height: 35dvh; }
 html, body { overflow-anchor: none; }
+.lienzo-firma { width: 100%; height: 180px; border: 2px dashed var(--gris, #ccc); border-radius: 12px; background: #fff; touch-action: none; display: block; }
+.vista-mensaje { background: #f0f7ef; border-radius: 12px; padding: 12px; font-size: 16px; white-space: pre-wrap; }
+.boton.whatsapp { background: #1f8f4e; color: #fff; text-decoration: none; display: flex; align-items: center; justify-content: center; }

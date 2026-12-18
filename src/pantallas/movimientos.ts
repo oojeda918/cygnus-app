@@ -1,9 +1,10 @@
 // Spec 002: Gasto, Pago de turno, Vale, Incentivo e Ingreso de plata. Pago mixto por bolsillos (FR-004).
-import { bolsillosSede, catalogo, parametro, personasSede, sedeActiva } from '../app/catalogo';
-import { enviar } from '../app/envio';
+import { bolsillosSede, catalogo, nombreSede, parametro, personasSede, sedeActiva } from '../app/catalogo';
+import { consultar, enviar } from '../app/envio';
+import { campoFirma } from '../app/firma';
 import { fotos } from '../app/fotos';
 import {
-  areaTexto, aviso, botonConAviso, campoMonto, el, interruptor, mosaicos, pesos, selector, tarjeta, titulo, uuid,
+  areaTexto, aviso, boton, botonConAviso, campo, campoMonto, el, interruptor, mosaicos, pesos, selector, tarjeta, titulo, uuid,
   type CampoMonto, type Opcion,
 } from '../app/kit';
 import { ir } from '../app/rutas';
@@ -11,7 +12,7 @@ import { conexion } from '../datos/cliente';
 
 /** ¿De qué bolsillo salió la plata? Por defecto uno solo (Efectivo ya elegido); con un enlace para
  * repartir entre varios (R13-5). pagos() devuelve [{bolsillo, valor}] que suman el total. */
-export function pagosMixtos(titulo: string, bolsillos = bolsillosSede()) {
+export function pagosMixtos(titulo: string, bolsillos = bolsillosSede(), alCambiar?: () => void) {
   let total = 0;
   let varios = false;
   let uno = bolsillos[0]?.id ?? '';
@@ -22,12 +23,13 @@ export function pagosMixtos(titulo: string, bolsillos = bolsillosSede()) {
     const dif = total - suma;
     resumen.textContent = !varios || dif === 0 ? '' : dif > 0 ? `Falta repartir ${pesos(dif)}` : `Te pasaste ${pesos(-dif)}`;
     resumen.className = `resumen-pagos ${varios && dif !== 0 ? 'mal' : ''}`;
+    alCambiar?.();
   };
   for (const b of bolsillos) campos.set(b.id, campoMonto({ etiqueta: b.nombre, alCambiar: pintarResumen }));
   const chips = el('div', { clase: 'chips grandes', atributos: { role: 'radiogroup', 'aria-label': titulo } });
   const pintarChips = () => chips.replaceChildren(...bolsillos.map((b) => el('button', {
     clase: `chip ${b.id === uno ? 'activo' : ''}`, atributos: { type: 'button', role: 'radio', 'aria-checked': String(b.id === uno) },
-    al: { click: () => { uno = b.id; pintarChips(); } } }, b.nombre)));
+    al: { click: () => { uno = b.id; pintarChips(); alCambiar?.(); } } }, b.nombre)));
   pintarChips();
   const rejilla = el('div', { clase: 'rejilla-pagos', atributos: { hidden: '' } }, ...[...campos.values()].map((c) => c.raiz));
   const alternar = el('button', { clase: 'enlace mini', atributos: { type: 'button' } }, 'Repartir entre varios bolsillos');
@@ -106,10 +108,20 @@ export async function pantallaGasto(cont: HTMLElement, params: URLSearchParams):
 
 // ── Pago de turno (FR-006) ──
 export function pantallaPagoTurno(cont: HTMLElement, params: URLSearchParams): void {
+  // Ronda 18: sin foto. En efectivo firma quien recibe; al guardar se le envía el recibo por WhatsApp.
   const turno = params.get('turno')!;
+  const c = catalogo();
   const defecto = Number(parametro('valor_turno_defecto', 60000));
   const personas = personasSede();
-  const pagos = pagosMixtos('¿De dónde salió la plata?');
+  const esEfectivo = () => pagos.pagos().some((x) => c.bolsillos.find((b) => b.id === x.bolsillo)?.es_efectivo);
+  const nombreDe = () => personas.find((x) => x.id === persona.valor())?.nombre.split(' ')[0] ?? 'quien recibe';
+  const firma = campoFirma('Firma de quien recibe la plata');
+  const cajaFirma = tarjeta(firma.raiz);
+  const pintarFirma = () => {
+    cajaFirma.hidden = !esEfectivo();
+    firma.raiz.querySelector('label')!.textContent = `${nombreDe()}: firma que recibiste ${pesos(valor.valor() ?? 0)}`;
+  };
+  const pagos = pagosMixtos('¿De dónde salió la plata?', undefined, () => pintarFirma());
   const valor = campoMonto({ etiqueta: 'Valor', alCambiar: (v) => pagos.fijarTotal(v) });
   const persona = selector('¿A quién?', personas.map((p) => ({ valor: p.id, texto: p.nombre })));
   persona.select.addEventListener('change', () => {
@@ -118,18 +130,56 @@ export function pantallaPagoTurno(cont: HTMLElement, params: URLSearchParams): v
     valor.fijar(v);
     pagos.fijarTotal(v);
   });
-  const foto = fotos('Foto del comprobante', { minimo: 1 });
   const id = uuid();
   const guardar = botonConAviso('Guardar pago de turno', async () => {
     if (!persona.valor()) throw new Error('FALTA_PERSONA');
     if (!valor.valor()) throw new Error('VALOR_INVALIDO');
-    foto.validar();
-    const u = foto.ubicacion();
-    await enviar('registrar_movimiento', { p: { id, turno, tipo: 'pago_turno', persona: persona.valor(), valor: valor.valor(),
-      pagos: pagos.pagos(), fotos: foto.rutas(), lat: u?.lat, lon: u?.lon, precision: u?.precision } }, `Pago de turno ${pesos(valor.valor())}`);
-    volverTurno();
+    const efectivo = esEfectivo();
+    if (efectivo && !firma.firmado()) throw new Error('FALTA_FIRMA');
+    const rutas = efectivo ? [await firma.guardar()] : [];
+    const r = await enviar('registrar_movimiento', { p: { id, turno, tipo: 'pago_turno', persona: persona.valor(), valor: valor.valor(),
+      pagos: pagos.pagos(), fotos: rutas } }, `Pago de turno ${pesos(valor.valor())}`);
+    const p = personas.find((x) => x.id === persona.valor())!;
+    const medios = pagos.pagos().map((x) => c.bolsillos.find((b) => b.id === x.bolsillo)?.nombre).filter(Boolean).join(' y ');
+    pantallaRecibo(cont, { movimiento: id, enviado: r.estado === 'enviado', persona: p, valor: valor.valor()!, medios });
   });
-  cont.replaceChildren(titulo('Pago de turno', volverTurno), tarjeta(persona.raiz, valor.raiz), tarjeta(pagos.raiz), tarjeta(foto.raiz), guardar.raiz);
+  pintarFirma();
+  cont.replaceChildren(titulo('Pago de turno', volverTurno), tarjeta(persona.raiz, valor.raiz), tarjeta(pagos.raiz), cajaFirma, guardar.raiz);
+}
+
+/** Después de guardar: recibo por WhatsApp para quien recibió el pago (ronda 18). */
+export function pantallaRecibo(cont: HTMLElement, d: { movimiento: string; enviado: boolean; persona: { id: string; nombre: string; celular: string | null }; valor: number; medios: string; fecha?: string }): void {
+  const c = catalogo();
+  const nd = c.personas.find((x) => x.perfil === 'dueno')?.nombre.split(' ')[0];
+  const dueno = nd ? `a ${nd}` : 'al dueño';
+  const hoy = new Date(d.fecha ?? Date.now()).toLocaleDateString('es-CO', { day: 'numeric', month: 'long' });
+  const texto = `Hola ${d.persona.nombre.split(' ')[0]}, te pagamos ${pesos(d.valor)} por tu turno del ${hoy} en ${nombreSede(sedeActiva())}`
+    + `${d.medios ? ` (${d.medios})` : ''}. Si algo no está bien, avísale ${dueno}. Gracias.`;
+  const celular = campo(`Celular de ${d.persona.nombre.split(' ')[0]}`, { modo: 'tel', valor: d.persona.celular ?? '' });
+  const listo = el('div', { atributos: { hidden: '' } }, aviso('Si ya enviaste el mensaje en WhatsApp, vuelve al turno.', 'ok'));
+  // Enlace real (no window.open después de esperar): Safari bloquea las ventanas abiertas tarde.
+  const error = el('p', { clase: 'aviso-error', atributos: { role: 'alert', hidden: '' } });
+  const abrir = el('a', { clase: 'boton whatsapp', atributos: { target: '_blank', rel: 'noopener' } }, 'Enviar recibo por WhatsApp');
+  const numero = () => { const n = celular.valor().replace(/\D/g, ''); return n.length === 10 ? `57${n}` : n; };
+  const actualizar = () => { abrir.setAttribute('href', `https://wa.me/${numero()}?text=${encodeURIComponent(texto)}`); };
+  celular.input.addEventListener('input', actualizar);
+  actualizar();
+  abrir.addEventListener('click', (e) => {
+    const limpio = celular.valor().replace(/\D/g, '');
+    error.hidden = true;
+    if (limpio.length < 7) { e.preventDefault(); error.textContent = 'Escribe el celular de la persona.'; error.hidden = false; return; }
+    if (limpio !== (d.persona.celular ?? '').replace(/\D/g, '')) {
+      d.persona.celular = limpio;
+      void consultar('guardar_celular', { p_persona: d.persona.id, p_celular: limpio }).catch(() => undefined);
+    }
+    if (d.enviado) void consultar('marcar_recibo', { p_movimiento: d.movimiento }).catch(() => undefined);
+    listo.hidden = false;
+  });
+  cont.replaceChildren(titulo(d.fecha ? 'Recibo del pago' : 'Pago guardado', volverTurno),
+    aviso(`Pago de turno de ${pesos(d.valor)} para ${d.persona.nombre}.`, 'ok'),
+    tarjeta(el('h2', {}, 'Recibo por WhatsApp'), el('p', { clase: 'ayuda' }, 'Así la persona confirma que recibió la plata. El dueño ve si se envió.'),
+      el('p', { clase: 'vista-mensaje' }, texto), celular.raiz, error, abrir, listo),
+    boton('Volver al turno', volverTurno, 'boton secundario'));
 }
 
 // ── Vale (queda pendiente de aprobación, FR-007) ──

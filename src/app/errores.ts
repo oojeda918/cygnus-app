@@ -22,6 +22,8 @@ const MENSAJES: Record<string, string> = {
   FALTA_CATEGORIA: 'Elige la categoría.',
   FALTA_CONCEPTO: 'Escribe el concepto.',
   FALTA_PERSONA: 'Elige la persona.',
+  FALTA_FIRMA: 'Falta la firma de quien recibe la plata.',
+  CELULAR_INVALIDO: 'Revisa el número de celular.',
   FALTA_PROVEEDOR: 'Elige el proveedor.',
   FALTA_CLIENTE: 'Elige el cliente.',
   CLIENTE_CON_DEUDA_VENCIDA: 'Este cliente tiene un fiado vencido. Debe abonar antes de fiarle más.',
