@@ -2,13 +2,14 @@
 # T058 · Carga inicial de un negocio desde un CSV privado (categoria,producto,precio,cantidad[,paquetes]).
 # paquetes (opcional): unidades separadas por espacio, ej. "6 24" → botones +6 y +24 en compras.
 # Los datos reales NUNCA van al repositorio: el CSV vive en ~/.config/cygnus/.
-# Uso: scripts/cargar-negocio.sh pruebas|monbo CSV CODIGO "NOMBRE NEGOCIO" "SEDE" BASE "NOMBRE DUEÑO" "NOMBRE ADMIN" USUARIO_ADMIN
+# Uso: scripts/cargar-negocio.sh pruebas|monbo CSV CODIGO "NOMBRE NEGOCIO" "SEDE" BASE "NOMBRE DUEÑO" "NOMBRE ADMIN" USUARIO_ADMIN ["NOMBRE SOCIO" USUARIO_SOCIO ["NOMBRE CUENTA DUEÑOS"]]
 # Crea: negocio, sede, parámetros, bolsillos, categorías, productos y precios, existencias iniciales
 # (ajuste del dueño) y los usuarios dueno + administradora con contraseñas temporales que se guardan en
 # ~/.config/cygnus/usuarios-CODIGO-ENTORNO.txt (solo este computador). Si el negocio ya existe, no hace nada.
 set -euo pipefail
-[ $# -eq 9 ] || { sed -n 4p "$0"; exit 1; }
+[ $# -eq 9 ] || [ $# -eq 11 ] || [ $# -eq 12 ] || { sed -n 4p "$0"; exit 1; }
 entorno=$1; csv=$2; codigo=$3; nombre=$4; sede=$5; base=$6; dueno=$7; admin=$8; usuario_admin=$9
+socio=${10:-}; usuario_socio=${11:-}; cuenta=${12:-Cuenta del dueño}
 case "$entorno" in
   pruebas) ref=ibhmxabugjilwsykcoqm ;;
   monbo)
@@ -24,11 +25,11 @@ export PGPASSWORD PGCONNECT_TIMEOUT=15
 conexion="host=aws-2-us-east-1.pooler.supabase.com port=5432 dbname=postgres user=postgres.$ref sslmode=verify-full sslrootcert=$raiz/supabase/supabase-ca-2021.crt"
 salida="$HOME/.config/cygnus/usuarios-$codigo-$entorno.txt"
 clave() { python3 -c "import secrets,string;a=string.ascii_letters+string.digits;print(''.join(secrets.choice(a) for _ in range(14)))"; }
-clave_dueno=$(clave); clave_admin=$(clave)
+clave_dueno=$(clave); clave_admin=$(clave); clave_socio=$(clave)
 
-sql=$(python3 - "$csv" "$codigo" "$nombre" "$sede" "$base" "$dueno" "$admin" "$usuario_admin" "$clave_dueno" "$clave_admin" <<'PY'
+sql=$(python3 - "$csv" "$codigo" "$nombre" "$sede" "$base" "$dueno" "$admin" "$usuario_admin" "$clave_dueno" "$clave_admin" "$socio" "$usuario_socio" "$clave_socio" "$cuenta" <<'PY'
 import csv, sys
-arch, codigo, nombre, sede, base, dueno, admin, uadmin, cdueno, cadmin = sys.argv[1:]
+arch, codigo, nombre, sede, base, dueno, admin, uadmin, cdueno, cadmin, socio, usocio, csocio, cuenta = sys.argv[1:]
 q = lambda s: "'" + str(s).replace("'", "''") + "'"
 filas = list(csv.DictReader(open(arch, encoding='utf-8')))
 assert filas and {'categoria', 'producto', 'precio', 'cantidad'} <= set(filas[0]), 'CSV: categoria,producto,precio,cantidad'
@@ -48,15 +49,22 @@ begin
     (neg, 'moneda', '"COP"'), (neg, 'aprobar_vales', 'true'), (neg, 'aprobar_fiados', 'true'),
     (neg, 'periodo_nomina', '"quincenal"'), (neg, 'aviso_cambio_costo_pct', '10'), (neg, 'cupo_fiado_defecto', '100000'),
     (neg, 'plazo_fiado_dias', '15'), (neg, 'aviso_vencimiento_dias', '2'), (neg, 'base_inicial', {q(int(base))});
-  insert into public.bolsillos (negocio_id, sede_id, nombre, orden)
-    select neg, s, b, o from unnest(array['Efectivo', 'Nequi', 'Daviplata', 'QR', 'Bold']) with ordinality as x(b, o);
-  insert into public.bolsillos (negocio_id, sede_id, nombre, orden) values (neg, null, 'Cuenta del dueño', 1);
+  insert into public.bolsillos (negocio_id, sede_id, nombre, orden, es_efectivo)
+    select neg, s, b, o, b = 'Efectivo' from unnest(array['Efectivo', 'Nequi', 'Daviplata', 'QR', 'Bold']) with ordinality as x(b, o);
+  insert into public.bolsillos (negocio_id, sede_id, nombre, orden) values (neg, null, {q(cuenta)}, 1);
+  insert into public.categorias_ingreso (negocio_id, nombre, orden, exige_concepto) values
+    (neg, 'El dueño trajo sencillo', 1, false), (neg, 'Préstamo', 2, true), (neg, 'Devolución', 3, true), (neg, 'Otro', 4, true);
+  insert into public.parametros (negocio_id, sede_id, clave, valor)
+  select neg, null, x.clave, x.valor from public.parametros x   -- mismos textos de WhatsApp que MONBO (si ya existe)
+  where x.negocio_id = (select id from public.negocios where codigo = 'monbo') and x.sede_id is null and x.clave like 'mensaje_%'
+  on conflict do nothing;
 
   insert into public.personas (negocio_id, sede_id, nombre, perfil, usuario, auth_user_id, debe_cambiar_clave)
     values (neg, null, {q(dueno)}, 'dueno', 'dueno', privado.crear_cuenta_auth(privado.correo_interno('dueno', {q(codigo)}), {q(cdueno)}), true)
     returning id into yo;
   insert into public.personas (negocio_id, sede_id, nombre, perfil, usuario, auth_user_id, debe_cambiar_clave)
     values (neg, s, {q(admin)}, 'administradora', {q(uadmin)}, privado.crear_cuenta_auth(privado.correo_interno({q(uadmin)}, {q(codigo)}), {q(cadmin)}), true);
+  {"" if not socio else f"insert into public.personas (negocio_id, sede_id, nombre, perfil, usuario, auth_user_id, debe_cambiar_clave) values (neg, null, {q(socio)}, 'dueno', {q(usocio)}, privado.crear_cuenta_auth(privado.correo_interno({q(usocio)}, {q(codigo)}), {q(csocio)}), true);"}
 
   insert into public.ajustes (id, negocio_id, sede_id, momento, motivo, creado_por)
     values (aj, neg, s, 'dueno', 'Inventario inicial (carga desde la planilla)', yo);
@@ -111,4 +119,5 @@ printf '%s\n' "$sql" | command psql "$conexion" -v ON_ERROR_STOP=1 -q --single-t
 umask 077
 printf '# %s · negocio "%s" en cygnus-%s. Solo en este computador. Al entrar pide cambiar la contraseña.\ndueno · %s\n%s · %s\n' \
   "$nombre" "$codigo" "$entorno" "$clave_dueno" "$usuario_admin" "$clave_admin" > "$salida"
+if [ -n "$socio" ]; then printf '%s · %s\n' "$usuario_socio" "$clave_socio" >> "$salida"; fi
 echo "Listo. Usuarios y contraseñas temporales en $salida"

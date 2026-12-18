@@ -256,3 +256,6 @@ html, body { overflow-anchor: none; }
 .mov-toque { display: block; width: 100%; background: none; border: 0; padding: 0; text-align: left; font: inherit; color: inherit; cursor: pointer; min-height: 44px; }
 .mov-detalle { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; margin-top: 8px; border-top: 1px solid var(--gris); }
 .mov-detalle p { margin: 0; }
+.chips.bares { display: grid; grid-template-columns: 1fr 1fr; }
+.chips.bares .chip { padding: 0 8px; }
+.bar-actual { font-weight: 600; color: var(--primario, #0B4FB3); margin-top: -8px; }
