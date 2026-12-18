@@ -3,7 +3,8 @@ import { catalogo } from '../../app/catalogo';
 import { consultar } from '../../app/envio';
 import { mensajeError } from '../../app/errores';
 import { verFoto } from '../../app/fotos';
-import { aviso, boton, cargando, el, fecha, fila, hora, pedirMotivo, pesos, tarjeta, titulo, vacio } from '../../app/kit';
+import {
+ aviso, avisoUnico, boton, cargando, el, fecha, fila, hora, pedirMotivo, pesos, tarjeta, titulo, vacio } from '../../app/kit';
 import { ir } from '../../app/rutas';
 
 interface ItemCierre { cierre: string; sede: string; fecha: string; enviado_en: string; responsable: string; cerrado_por: string; por_otra_persona: boolean; venta: number; diferencia: number; semaforo: string; decision: string | null }
@@ -58,7 +59,7 @@ async function detalle(cont: HTMLElement, id: string): Promise<void> {
       el('div', { clase: 'botones-par' },
         boton(`Cargar a ${r.responsable.split(' ')[0]}`, async () => {
           try { await consultar('decidir_diferencia', { p_cierre: r.cierre, p_ajuste: null, p_decision: 'cargar_nomina', p_motivo: null }); ir('cierres', { id }); }
-          catch (e) { decisiones.prepend(aviso(mensajeError(e), 'alerta')); }
+          catch (e) { avisoUnico(decisiones, mensajeError(e), 'alerta', true); }
         }),
         boton('Lo asumo yo', async () => {
           await consultar('decidir_diferencia', { p_cierre: r.cierre, p_ajuste: null, p_decision: 'asumir', p_motivo: null });

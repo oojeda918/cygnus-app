@@ -2,7 +2,8 @@
 import { consultar } from '../../app/envio';
 import { verFoto } from '../../app/fotos';
 import { mensajeError } from '../../app/errores';
-import { aviso, boton, cargando, el, fecha, hora, pedirMotivo, pesos, tarjeta, titulo, vacio } from '../../app/kit';
+import {
+ aviso, avisoUnico, boton, cargando, el, fecha, hora, pedirMotivo, pesos, tarjeta, titulo, vacio } from '../../app/kit';
 import { ir } from '../../app/rutas';
 
 interface Resumen {
@@ -51,7 +52,7 @@ export async function pantallaInicioDueno(cont: HTMLElement): Promise<void> {
     try {
       await consultar('decidir', { p_tabla: 'movimientos', p_registro: id, p_accion: accion, p_motivo: motivo });
       caja.replaceChildren(aviso(accion === 'aprobar' ? 'Aprobado' : 'Rechazado', 'ok'));
-    } catch (e) { caja.prepend(aviso(mensajeError(e), 'alerta')); }
+    } catch (e) { avisoUnico(caja, mensajeError(e), 'alerta', true); }
   };
   cont.replaceChildren(
     titulo('Inicio'),

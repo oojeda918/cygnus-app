@@ -7,7 +7,7 @@ import { fotos } from '../app/fotos';
 import {
   areaTexto, aviso, boton, botonConAviso, campoMonto, cargando, el, fecha, fila, hora, pesos, tarjeta, titulo, uuid, vacio,
 } from '../app/kit';
-import { ir } from '../app/rutas';
+import { avisarGuardado, ir } from '../app/rutas';
 import { exigirYo } from '../app/sesion';
 import { leerCantidad } from '../ui/planilla';
 import { conexion } from '../datos/cliente';
@@ -53,7 +53,8 @@ function pantallaApertura(cont: HTMLElement, info: InfoApertura): void {
   if (yo.perfil === 'empleado') { cont.replaceChildren(titulo('Turno'), vacio('No hay turno abierto.')); return; }
   const id = uuid();
   const abrir = botonConAviso(`Recibí ${pesos(info.base_registrada)} · Abrir turno`, async () => {
-    await enviar('abrir_turno', { p: { id, sede: sedeActiva(), base: info.base_registrada } }, 'Abrir turno');
+    const r = await enviar('abrir_turno', { p: { id, sede: sedeActiva(), base: info.base_registrada } }, 'Abrir turno');
+    avisarGuardado(r.estado, `Turno abierto con ${pesos(info.base_registrada)} de base.`);
     ir('turno');
   });
   const diferencia = el('div', { atributos: { hidden: '' } });
@@ -103,8 +104,9 @@ function formularioDiferenciaApertura(info: InfoApertura, id: string): HTMLEleme
   const guardar = botonConAviso('Abrir turno con diferencia', async () => {
     if (!motivo.valor()) throw new Error('FALTA_MOTIVO');
     foto.validar();
-    await enviar('abrir_turno', { p: { id, sede: sedeActiva(), base: base.valor() ?? 0, motivo: motivo.valor(), fotos: foto.rutas(),
+    const r = await enviar('abrir_turno', { p: { id, sede: sedeActiva(), base: base.valor() ?? 0, motivo: motivo.valor(), fotos: foto.rutas(),
       lineas: [...reales].map(([producto, real]) => ({ producto, real })) } }, 'Abrir turno con diferencia');
+    avisarGuardado(r.estado, 'Turno abierto. La diferencia le llega al dueño.');
     ir('turno');
   });
   return [
@@ -182,7 +184,7 @@ async function pantallaMiTurno(cont: HTMLElement, turno: string, info: InfoApert
       const persona = c.personas.find((p) => p.id === m.persona_id);
       const recibo = sinRecibo && persona ? el('span', {}, el('span', { clase: 'estado-chip pendiente' }, 'sin recibo'),
         boton('Enviar recibo', () => pantallaRecibo(cont, { tipo: m.tipo as 'pago_turno' | 'vale', movimiento: m.id, enviado: true, persona, valor: m.valor, medios: bolsillos.replace(' + ', ' y '), fecha: m.creado_en }), 'enlace mini')) : null;
-      return el('div', { clase: 'mov' },
+      return el('div', { clase: 'mov', atributos: { 'data-id': m.id } },
         el('div', { clase: 'mov-cab' }, el('strong', {}, NOMBRE_TIPO[m.tipo] ?? m.tipo), el('span', { clase: 'num' }, `${m.tipo === 'entrada_base' ? '+' : ''}${pesos(m.valor)}`)),
         el('div', { clase: 'mov-det' }, el('span', {}, `${hora(m.creado_en)} · ${detalle}`), chip, recibo,
           est?.correccion_pedida ? el('span', { clase: 'estado-chip pendiente' }, 'corrección pedida')
@@ -201,7 +203,8 @@ export function pantallaCorreccion(cont: HTMLElement, params: URLSearchParams): 
   const id = uuid();
   const enviarB = botonConAviso('Pedir corrección', async () => {
     if (!motivo.valor()) throw new Error('FALTA_MOTIVO');
-    await enviar('pedir_correccion', { p_id: id, p_tabla: 'movimientos', p_registro: params.get('id'), p_motivo: motivo.valor() }, 'Pedir corrección');
+    const r = await enviar('pedir_correccion', { p_id: id, p_tabla: 'movimientos', p_registro: params.get('id'), p_motivo: motivo.valor() }, 'Pedir corrección');
+    avisarGuardado(r.estado, 'Pedido de corrección enviado al dueño.', params.get('id') ?? undefined);
     ir('turno');
   });
   cont.replaceChildren(titulo('Pedir corrección', () => ir('turno')),
@@ -260,8 +263,9 @@ export async function pantallaAjusteDurante(cont: HTMLElement, params: URLSearch
   const guardar = botonConAviso('Reportar diferencia', async () => {
     if (!reales.size) throw new Error('SIN_LINEAS');
     if (!motivo.valor()) throw new Error('FALTA_MOTIVO');
-    await enviar('reportar_ajuste_durante', { p: { id, turno, motivo: motivo.valor(), fotos: foto.rutas(),
+    const r = await enviar('reportar_ajuste_durante', { p: { id, turno, motivo: motivo.valor(), fotos: foto.rutas(),
       lineas: [...reales].map(([producto, real]) => ({ producto, real })) } }, 'Diferencia de inventario');
+    avisarGuardado(r.estado, `Diferencia de ${reales.size} producto${reales.size === 1 ? '' : 's'} reportada al dueño.`);
     ir('turno');
   });
   cont.replaceChildren(titulo('Diferencia de inventario', () => ir('turno')),

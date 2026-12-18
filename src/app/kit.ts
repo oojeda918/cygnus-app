@@ -312,3 +312,13 @@ export function pedirMotivo(dentro: HTMLElement, etiqueta: string): Promise<stri
     area.input.focus();
   });
 }
+
+/** Pone un aviso en `contenedor` reemplazando el anterior (spec 006 E7: los avisos no se acumulan). Los "ok" se borran solos. */
+export function avisoUnico(contenedor: HTMLElement, texto: string, tipo: 'ok' | 'info' | 'alerta' = 'ok', alInicio = false): HTMLElement {
+  contenedor.querySelectorAll(':scope > .aviso-unico').forEach((n) => n.remove());
+  const nodo = aviso(texto, tipo);
+  nodo.classList.add('aviso-unico');
+  if (alInicio) contenedor.prepend(nodo); else contenedor.append(nodo);
+  if (tipo === 'ok' && !/contraseña/i.test(texto)) setTimeout(() => nodo.remove(), 5000);
+  return nodo;
+}
