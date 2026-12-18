@@ -83,3 +83,20 @@ describe('cola de fotos', () => {
     expect(await cola.procesar()).toBe(0);
   });
 });
+
+describe('almacenConRespaldo (Safari no deja guardar la foto)', () => {
+  it('si el celular falla al guardar, la foto queda en memoria y se sube igual', async () => {
+    const { almacenConRespaldo } = await import('../../src/datos/cola-fotos');
+    const roto: AlmacenCola = {
+      todas: async () => { throw new Error('Error preparing Blob/File data to be stored in object store'); },
+      poner: async () => { throw new Error('Error preparing Blob/File data to be stored in object store'); },
+      quitar: async () => { throw new Error('roto'); },
+    };
+    const subidas: string[] = [];
+    const cola = crearCola(almacenConRespaldo(roto), async (f) => { subidas.push(f.ruta); return 'subida'; });
+    await cola.encolar('n/s/2026-12/a.webp', new Blob(['x'], { type: 'image/webp' }), 'image/webp');
+    expect(await cola.pendientes()).toBe(1);
+    expect(await cola.procesar()).toBe(0);
+    expect(subidas).toEqual(['n/s/2026-12/a.webp']);
+  });
+});

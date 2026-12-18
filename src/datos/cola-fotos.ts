@@ -61,7 +61,11 @@ export function crearCola(almacen: AlmacenCola, subir: Subir, ahora: () => numbe
   };
 }
 
-/** Almacén en IndexedDB (sobrevive a cerrar la app). */
+interface FotoGuardada extends Omit<FotoPendiente, 'blob'> { bytes: ArrayBuffer }
+
+/** Almacén en IndexedDB (sobrevive a cerrar la app).
+ * Se guardan los bytes (ArrayBuffer) y no el Blob: Safari en iPhone falla al guardar Blobs
+ * ("Error preparing Blob/File data to be stored in object store"). */
 export function almacenIndexedDb(nombre = 'cygnus-fotos'): AlmacenCola {
   const abrir = () => new Promise<IDBDatabase>((ok, mal) => {
     const pedido = indexedDB.open(nombre, 1);
@@ -73,18 +77,52 @@ export function almacenIndexedDb(nombre = 'cygnus-fotos'): AlmacenCola {
     const db = await abrir();
     try {
       return await new Promise<T>((ok, mal) => {
-        const pedido = fn(db.transaction('pendientes', modo).objectStore('pendientes'));
+        const tx = db.transaction('pendientes', modo);
+        const pedido = fn(tx.objectStore('pendientes'));
         pedido.onsuccess = () => ok(pedido.result);
         pedido.onerror = () => mal(pedido.error);
+        tx.onabort = () => mal(tx.error);
       });
     } finally {
       db.close();
     }
   };
+  const aFoto = (g: FotoGuardada & { blob?: Blob }): FotoPendiente => {
+    const { bytes, blob, ...resto } = g;
+    return { ...resto, blob: blob ?? new Blob([bytes], { type: g.tipo }) };
+  };
   return {
-    todas: () => operar<FotoPendiente[]>('readonly', (s) => s.getAll() as IDBRequest<FotoPendiente[]>),
-    poner: async (f) => { await operar('readwrite', (s) => s.put(f)); },
+    todas: async () => (await operar<(FotoGuardada & { blob?: Blob })[]>('readonly', (s) => s.getAll())).map(aFoto),
+    poner: async (f) => {
+      const { blob, ...resto } = f;
+      const guardada: FotoGuardada = { ...resto, bytes: await blob.arrayBuffer() };
+      await operar('readwrite', (s) => s.put(guardada));
+    },
     quitar: async (ruta) => { await operar('readwrite', (s) => s.delete(ruta)); },
+  };
+}
+
+/** Si el celular no deja guardar (modo privado, sin espacio, fallo del navegador), las fotos quedan
+ * en memoria mientras la app esté abierta, y se suben enseguida. Nunca se pierde la foto por esto. */
+export function almacenConRespaldo(principal: AlmacenCola): AlmacenCola {
+  const memoria = new Map<string, FotoPendiente>();
+  return {
+    todas: async () => {
+      const guardadas = await principal.todas().catch(() => [] as FotoPendiente[]);
+      return [...guardadas.filter((f) => !memoria.has(f.ruta)), ...memoria.values()];
+    },
+    poner: async (f) => {
+      try {
+        await principal.poner(f);
+        memoria.delete(f.ruta);
+      } catch {
+        memoria.set(f.ruta, f);
+      }
+    },
+    quitar: async (ruta) => {
+      memoria.delete(ruta);
+      await principal.quitar(ruta).catch(() => undefined);
+    },
   };
 }
 

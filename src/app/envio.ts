@@ -1,7 +1,7 @@
 // Envíos al servidor que no se pierden (002 FR-013): si no hay señal quedan en el celular y se reintentan.
 // Todas las funciones del servidor son idempotentes por id, así que reintentar nunca duplica.
 import { conexion } from '../datos/cliente';
-import { almacenIndexedDb, crearCola, subirASupabase } from '../datos/cola-fotos';
+import { almacenConRespaldo, almacenIndexedDb, crearCola, subirASupabase } from '../datos/cola-fotos';
 import { esErrorDeRed } from './errores';
 import { fijarEstado } from './estado';
 import { actual } from './sesion';
@@ -13,7 +13,7 @@ const CLAVE_FALLIDOS = 'cygnus:fallidos:v1';
 const leer = (k: string): Pendiente[] => { try { return JSON.parse(localStorage.getItem(k) || '[]') as Pendiente[]; } catch { return []; } };
 const guardar = (k: string, l: Pendiente[]) => localStorage.setItem(k, JSON.stringify(l));
 
-export const colaFotos = crearCola(almacenIndexedDb(), (f) => subirASupabase(conexion().storage)(f));
+export const colaFotos = crearCola(almacenConRespaldo(almacenIndexedDb()), (f) => subirASupabase(conexion().storage)(f));
 
 export function pendientesMios(): Pendiente[] {
   const yo = actual();
