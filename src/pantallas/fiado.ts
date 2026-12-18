@@ -28,7 +28,7 @@ export async function pantallaFiado(cont: HTMLElement, params: URLSearchParams):
     crear: async (nombre) => {
       clienteNuevo = { id: uuid(), nombre, celular: '' };
       await enviar('crear_cliente', { p_id: clienteNuevo.id, p_nombre: nombre, p_celular: null }, 'Cliente nuevo');
-      c.clientes.push({ id: clienteNuevo.id, nombre, celular: null, cupo: null, activo: true });
+      c.clientes.push({ id: clienteNuevo.id, nombre, celular: null, cupo: null, activo: true, plazo_dias: null });
       celular.raiz.hidden = false;
       return { valor: clienteNuevo.id, texto: nombre, detalle: 'Nuevo' };
     },
