@@ -18,6 +18,7 @@ export default tseslint.config(
       'no-restricted-syntax': ['error',
         { selector: "CallExpression[callee.property.name='write'][callee.object.name='document']", message: 'Prohibido document.write (A5).' },
       ],
+      'no-alert': 'error',
       'no-eval': 'error',
       'no-implied-eval': 'error',
       'no-new-func': 'error',

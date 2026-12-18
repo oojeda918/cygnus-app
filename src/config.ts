@@ -24,3 +24,6 @@ const PROYECTOS: Record<Entorno, ConfigSupabase> = {
 export const ENTORNO: Entorno = import.meta.env.VITE_ENTORNO === 'monbo' ? 'monbo' : 'pruebas';
 
 export const supabaseConfig = (): ConfigSupabase => PROYECTOS[ENTORNO];
+
+// Negocio por defecto de cada entorno (el correo interno es usuario@<codigo>.cygnus.invalid)
+export const NEGOCIO_DEFECTO: Record<Entorno, string> = { pruebas: 'demo', monbo: 'monbo' };
