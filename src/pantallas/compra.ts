@@ -1,26 +1,25 @@
-// Compra (002 FR-005, rondas 10-13): proveedor (o crearlo ahí mismo), productos con mosaicos como el fiado,
-// cantidades con − / + y paquetes (+30, +24, +6), costo por línea = total del producto en la factura,
-// pago "todo / una parte / nada" y más datos opcionales (factura electrónica, envases).
+// Compra (002 FR-005, rondas 10-14): proveedor (o crearlo ahí mismo); productos como en el MVP de Google
+// (ronda 14): se elige el producto, se suman paquetes (+30, +24, +6, +1), cantidad y subtotal de la factura
+// con el costo por unidad en vivo, "Agregar a la factura", y abajo el ticket plano con ✕.
+// Pago "todo / una parte / nada" y más datos opcionales (factura electrónica, envases).
 import { cargarCatalogo, catalogo, productosSede } from '../app/catalogo';
 import { consultar, enviar } from '../app/envio';
 import { fotos } from '../app/fotos';
 import {
   boton, botonConAviso, campo, campoBuscable, campoMonto, el, interruptor, pesos, selector, tarjeta, titulo, uuid,
-  type CampoMonto,
 } from '../app/kit';
 import { avisarAlVolver, ir } from '../app/rutas';
 import { conexion } from '../datos/cliente';
 import { leerCantidad } from '../ui/planilla';
 import { pagosMixtos } from './movimientos';
 
-interface Linea { producto: string; nombre: string; unidades: number; costo: CampoMonto; raiz: HTMLElement; pintar(): void }
+interface Linea { producto: string; nombre: string; unidades: number; subtotal: number }
 
 async function ultimoCosto(producto: string): Promise<number | null> {
   const { data } = await conexion().from('compra_lineas').select('costo_unitario').eq('producto_id', producto).order('id', { ascending: false }).limit(1);
   return ((data ?? [])[0] as { costo_unitario: number } | undefined)?.costo_unitario ?? null;
 }
 
-const normalizar = (t: string) => t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
 
 export function pantallaCompra(cont: HTMLElement, params: URLSearchParams): void {
   const turno = params.get('turno')!;
@@ -44,7 +43,7 @@ export function pantallaCompra(cont: HTMLElement, params: URLSearchParams): void
 
   // ── Total y pago (R13-5) ──
   const totalTxt = el('strong', { clase: 'num' }, pesos(0));
-  const total = () => lineas.reduce((s, l) => s + (l.costo.valor() ?? 0), 0);
+  const total = () => lineas.reduce((s, l) => s + l.subtotal, 0);
   let modoPago: 'todo' | 'parte' | 'nada' = 'todo';
   const pagos = pagosMixtos('¿De dónde salió la plata?');
   const pagado = campoMonto({ etiqueta: 'Valor que pagaste', alCambiar: () => recalcular() });
@@ -67,99 +66,163 @@ export function pantallaCompra(cont: HTMLElement, params: URLSearchParams): void
     return t;
   }
 
-  // ── Productos: mosaicos con buscador (R13-1) ──
-  const lista = el('div', { clase: 'lineas-compra' });
-  const vacia = el('p', { clase: 'ayuda' }, 'Toca los productos que llegaron.');
-  const agregar = (prod: { id: string; nombre: string }) => {
-    const ya = lineas.find((l) => l.producto === prod.id);
-    if (ya) { ya.unidades += 1; ya.pintar(); ya.raiz.scrollIntoView({ block: 'nearest' }); return; }
-    const cantidad = el('input', { clase: 'cantidad', atributos: { type: 'text', inputmode: 'numeric', 'aria-label': `Unidades de ${prod.nombre}` } });
-    const pista = el('p', { clase: 'ayuda' });
-    let ultimo: number | null = null;
-    const costo = campoMonto({ etiqueta: 'Costo total de este producto', alCambiar: () => { linea.pintar(); recalcular(); } });
-    const quitar = () => {
-      const i = lineas.indexOf(linea);
-      if (i >= 0) lineas.splice(i, 1);
-      linea.raiz.remove();
-      vacia.hidden = lineas.length > 0;
-      recalcular();
-    };
-    const linea: Linea = {
-      producto: prod.id, nombre: prod.nombre, unidades: 1, costo, raiz: el('div'),
-      pintar() {
-        if (linea.unidades <= 0) { quitar(); return; }
-        cantidad.value = String(linea.unidades);
-        const v = costo.valor();
-        const unit = v ? Math.round(v / linea.unidades) : null;
-        const partes = [unit ? `${pesos(unit)} c/u` : 'Escribe el valor que dice la factura para este producto'];
-        if (unit && ultimo) partes.push(unit > ultimo ? `subió de ${pesos(ultimo)}` : unit < ultimo ? `bajó de ${pesos(ultimo)}` : 'igual que la última vez');
-        else if (ultimo) partes.push(`la última vez: ${pesos(ultimo)} c/u`);
-        pista.textContent = partes.join(' · ');
-        pista.className = `ayuda ${unit && ultimo && unit > ultimo ? 'sube' : ''}`;
-      },
-    };
-    cantidad.addEventListener('change', () => { linea.unidades = leerCantidad(cantidad.value) ?? 0; linea.pintar(); });
-    void ultimoCosto(prod.id).then((u) => { ultimo = u; if (lineas.includes(linea)) linea.pintar(); });
-    const mas = (n: number) => () => { linea.unidades += n; linea.pintar(); };
-    const paquetes = c.presentaciones.filter((p) => p.producto_id === prod.id && p.activa && p.estado === 'aprobada').sort((a, b) => b.unidades - a.unidades);
-    linea.raiz = el('div', { clase: 'linea-compra' },
-      el('div', { clase: 'mov-cab' }, el('strong', {}, prod.nombre),
-        el('button', { clase: 'papelera', atributos: { type: 'button', 'aria-label': `Quitar ${prod.nombre}` }, al: { click: quitar } }, '🗑 Quitar')),
-      el('div', { clase: 'stepper' },
-        el('button', { clase: 'paso', atributos: { type: 'button', 'aria-label': 'Una menos' }, al: { click: mas(-1) } }, '−'),
-        cantidad,
-        el('button', { clase: 'paso', atributos: { type: 'button', 'aria-label': 'Una más' }, al: { click: mas(1) } }, '+'),
-        ...paquetes.map((p) => el('button', { clase: 'chip paquete', atributos: { type: 'button', 'aria-label': `Sumar ${p.nombre} (${p.unidades})` }, al: { click: mas(p.unidades) } }, `+${p.unidades}`))),
-      costo.raiz, pista);
-    lineas.push(linea);
-    lista.append(linea.raiz);
-    vacia.hidden = true;
-    linea.pintar();
-    recalcular();
+  // ── Productos (ronda 14, como el MVP de Google): zona de captura + ticket plano ──
+  let productos = productosSede();
+  const precioVenta = (idp: string) => productos.find((p) => p.id === idp)?.precio ?? null;
+  let filtro = '';
+  const chipsCat = el('div', { clase: 'chips desliza' });
+  const select = el('select', { clase: 'texto', atributos: { id: 'compra-producto', 'aria-label': 'Producto' } });
+  const pintarSelect = () => {
+    const visibles = productos.filter((p) => !filtro || p.categoria === filtro);
+    const grupos = [...new Set(visibles.map((p) => p.categoria))];
+    select.replaceChildren(el('option', { atributos: { value: '' } }, 'Elige el producto…'),
+      ...grupos.map((g) => {
+        const og = el('optgroup', { atributos: { label: g } });
+        og.append(...visibles.filter((p) => p.categoria === g).map((p) => el('option', { atributos: { value: p.id } }, p.nombre)));
+        return og;
+      }),
+      el('option', { atributos: { value: '__nuevo' } }, '+ Producto nuevo (no está en la lista)'));
+  };
+  const pintarChips = () => {
+    const cats = [...new Set(productos.map((p) => p.categoria))];
+    chipsCat.replaceChildren(...['', ...cats].map((ct) => el('button', { clase: `chip ${filtro === ct ? 'activo' : ''}`, atributos: { type: 'button' },
+      al: { click: () => { filtro = ct; pintarChips(); pintarSelect(); } } }, ct || 'Todos')));
   };
 
-  const productos = productosSede();
-  const buscador = el('input', { clase: 'texto', atributos: { type: 'search', placeholder: 'Buscar producto…', 'aria-label': 'Buscar producto', enterkeyhint: 'search' } });
-  const teclas = el('div', { clase: 'teclas-productos' });
-  const formNuevo = el('div', { clase: 'nuevo-producto', atributos: { hidden: '' } });
-  const pintarTeclas = () => {
-    const q = normalizar(buscador.value);
-    const visibles = productos.filter((p) => !q || normalizar(p.nombre).includes(q)).slice(0, q ? 30 : 12);
-    const botones: HTMLElement[] = visibles.map((p) => el('button', { clase: 'tecla-producto', atributos: { type: 'button' }, al: { click: () => agregar(p) } }, p.nombre));
-    if (q && !productos.some((p) => normalizar(p.nombre) === q)) {
-      const texto = buscador.value.trim();
-      botones.push(el('button', { clase: 'tecla-producto crear', atributos: { type: 'button' }, al: { click: () => abrirNuevo(texto) } }, `+ Crear «${texto}»`));
-    }
-    teclas.replaceChildren(...botones);
+  // Zona de captura de una línea
+  const cantidad = el('input', { clase: 'texto grande-num', atributos: { id: 'compra-cantidad', type: 'text', inputmode: 'numeric', placeholder: '0' } });
+  const subtotal = campoMonto({ etiqueta: 'Subtotal en la factura', alCambiar: () => vistaPrevia() });
+  const paquetes = el('div', { clase: 'paquetes' });
+  const previa = el('p', { clase: 'ayuda' });
+  const sensatez = el('p', { clase: 'nota nota-alerta', atributos: { hidden: '' } });
+  const captura = el('div', { clase: 'captura', atributos: { hidden: '' } });
+  let ultimo: number | null = null;
+  const unidades = () => leerCantidad(cantidad.value) ?? 0;
+  function vistaPrevia() {
+    const u = unidades();
+    const v = subtotal.valor() ?? 0;
+    const unit = u > 0 && v > 0 ? Math.round(v / u) : null;
+    const partes = [unit ? `${pesos(unit)} c/u` : '$0 c/u'];
+    if (unit && ultimo) partes.push(unit > ultimo ? `subió (antes ${pesos(ultimo)})` : unit < ultimo ? `bajó (antes ${pesos(ultimo)})` : 'igual que la última vez');
+    else if (ultimo) partes.push(`la última vez ${pesos(ultimo)} c/u`);
+    previa.textContent = partes.join(' · ');
+    previa.className = `ayuda ${unit && ultimo && unit > ultimo ? 'sube' : ''}`;
+    const venta = precioVenta(select.value);
+    sensatez.hidden = !(unit && venta && unit > venta);
+    sensatez.textContent = `Cada unidad sale a ${pesos(unit)} y se vende a ${pesos(venta)}. ¿Escribiste el valor del paquete en Cantidad o el de una unidad en Subtotal?`;
+  }
+  cantidad.addEventListener('input', () => { const u = leerCantidad(cantidad.value); cantidad.value = u === null ? '' : String(u); vistaPrevia(); });
+  cantidad.addEventListener('focus', () => cantidad.select());
+  const sumar = (n: number) => { cantidad.value = String(unidades() + n); vistaPrevia(); };
+  const prepararCaptura = (idp: string) => {
+    const paq = c.presentaciones.filter((p) => p.producto_id === idp && p.activa && p.estado === 'aprobada')
+      .map((p) => p.unidades).filter((n, k, a) => a.indexOf(n) === k).sort((a, b) => b - a);
+    paquetes.replaceChildren(
+      ...[...paq, 1].map((n) => el('button', { clase: 'paquete-btn', atributos: { type: 'button', 'aria-label': `Sumar ${n}` }, al: { click: () => sumar(n) } },
+        `+${n}`, el('small', {}, n === 30 ? 'Canasta' : n === 24 ? 'Paca' : n === 6 ? 'Six-pack' : n === 1 ? 'Unidad' : 'Paquete'))),
+      el('button', { clase: 'enlace mini reinicio', atributos: { type: 'button' }, al: { click: () => { cantidad.value = ''; vistaPrevia(); } } }, '✕ Borrar cantidad'));
+    ultimo = null;
+    void ultimoCosto(idp).then((u) => { if (select.value === idp) { ultimo = u; vistaPrevia(); } });
+    captura.hidden = false;
+    vistaPrevia();
   };
-  buscador.addEventListener('input', pintarTeclas);
-  buscador.addEventListener('focus', () => setTimeout(() => buscador.scrollIntoView({ block: 'start', behavior: 'smooth' }), 250));
+  select.addEventListener('change', () => {
+    if (select.value === '__nuevo') { select.value = ''; captura.hidden = true; abrirNuevo(''); return; }
+    if (!select.value) { captura.hidden = true; return; }
+    cantidad.value = '';
+    subtotal.fijar(null);
+    prepararCaptura(select.value);
+  });
+  const avisoLinea = el('p', { clase: 'aviso-error', atributos: { role: 'alert', hidden: '' } });
+  const agregarBtn = el('button', { clase: 'boton', atributos: { type: 'button' } }, '➕ Agregar a la factura');
+  agregarBtn.addEventListener('click', () => {
+    const idp = select.value;
+    const u = unidades();
+    const v = subtotal.valor() ?? 0;
+    avisoLinea.hidden = true;
+    if (!idp) { avisoLinea.textContent = 'Elige el producto.'; avisoLinea.hidden = false; return; }
+    if (u <= 0) { avisoLinea.textContent = 'Escribe cuántas unidades llegaron (o usa +30, +24…).'; avisoLinea.hidden = false; return; }
+    if (v <= 0) { avisoLinea.textContent = 'Escribe el subtotal que dice la factura para este producto.'; avisoLinea.hidden = false; return; }
+    const ya = lineas.find((l) => l.producto === idp);
+    if (ya) { ya.unidades += u; ya.subtotal += v; }
+    else lineas.push({ producto: idp, nombre: productos.find((p) => p.id === idp)?.nombre ?? '', unidades: u, subtotal: v });
+    select.value = '';
+    cantidad.value = '';
+    subtotal.fijar(null);
+    captura.hidden = true;
+    pintarTicket();
+    recalcular();
+    ticket.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  });
+  captura.append(paquetes,
+    el('div', { clase: 'dos-campos' },
+      el('div', { clase: 'campo' }, el('label', { atributos: { for: 'compra-cantidad' } }, 'Cantidad (unidades)'), cantidad),
+      subtotal.raiz),
+    previa, sensatez, avisoLinea, agregarBtn);
+
+  // Ticket plano (como el MVP de Google): una fila por producto con ✕; tocar la fila la vuelve a editar.
+  const ticket = el('div', { clase: 'ticket' });
+  const cabTicket = el('p', { clase: 'etiqueta' });
+  function pintarTicket() {
+    cabTicket.textContent = lineas.length ? `Factura · ${lineas.length} producto${lineas.length > 1 ? 's' : ''}` : 'La factura está vacía: agrega los productos que llegaron.';
+    ticket.replaceChildren(...lineas.map((l) => {
+      const quitar = el('button', { clase: 'quitar', atributos: { type: 'button', 'aria-label': `Quitar ${l.nombre}` } }, '✕');
+      quitar.addEventListener('click', (e) => { e.stopPropagation(); lineas.splice(lineas.indexOf(l), 1); pintarTicket(); recalcular(); });
+      const fila = el('div', { clase: 'fila-ticket', atributos: { role: 'button', tabindex: '0', 'aria-label': `Editar ${l.nombre}` } },
+        el('span', { clase: 'info' }, el('strong', {}, l.nombre), el('small', {}, `${l.unidades} und · ${pesos(Math.round(l.subtotal / l.unidades))} c/u`)),
+        el('span', { clase: 'num' }, pesos(l.subtotal)), quitar);
+      const editar = () => {
+        lineas.splice(lineas.indexOf(l), 1);
+        filtro = '';
+        pintarChips();
+        pintarSelect();
+        select.value = l.producto;
+        prepararCaptura(l.producto);
+        cantidad.value = String(l.unidades);
+        subtotal.fijar(l.subtotal);
+        vistaPrevia();
+        pintarTicket();
+        recalcular();
+        captura.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      };
+      fila.addEventListener('click', editar);
+      fila.addEventListener('keydown', (e) => { if (e.key === 'Enter') editar(); });
+      return fila;
+    }));
+  }
 
   // Producto nuevo desde la compra (R13-6): nombre, categoría y precio de venta; el dueño recibe alerta.
+  const formNuevo = el('div', { clase: 'nuevo-producto', atributos: { hidden: '' } });
   const abrirNuevo = (nombre: string) => {
     const n = campo('Nombre del producto', { valor: nombre });
     const cats = c.categoriasProducto.filter((x) => x.activa).sort((a, b) => a.orden - b.orden);
     const cat = selector('Categoría', cats.map((x) => ({ valor: x.id, texto: x.nombre })));
     const precio = campoMonto({ etiqueta: 'Precio de venta' });
-    const crear = botonConAviso('Crear y agregar', async () => {
+    const crear = botonConAviso('Crear producto', async () => {
       if (!n.valor()) throw new Error('Escribe el nombre.');
       if (!cat.valor()) throw new Error('Elige la categoría.');
       if (!precio.valor()) throw new Error('Escribe el precio de venta.');
       const nuevo = await consultar<string>('crear_producto', { p_id: uuid(), p_nombre: n.valor(), p_categoria: cat.valor(), p_precio: precio.valor() });
       await cargarCatalogo();
-      productos.splice(0, productos.length, ...productosSede());
+      productos = productosSede();
       formNuevo.hidden = true;
-      buscador.value = '';
-      pintarTeclas();
-      agregar({ id: nuevo, nombre: n.valor() });
+      filtro = '';
+      pintarChips();
+      pintarSelect();
+      select.value = nuevo;
+      cantidad.value = '';
+      subtotal.fijar(null);
+      prepararCaptura(nuevo);
     });
     formNuevo.replaceChildren(el('h3', {}, 'Producto nuevo'),
       el('p', { clase: 'ayuda' }, 'El dueño recibe un aviso para revisarlo.'), n.raiz, cat.raiz, precio.raiz, crear.raiz,
       boton('Cancelar', () => { formNuevo.hidden = true; }, 'enlace'));
     formNuevo.hidden = false;
-    formNuevo.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    n.input.focus();
   };
-  pintarTeclas();
+  pintarChips();
+  pintarSelect();
+  pintarTicket();
 
   // ── Más datos (opcional, R13-9) ──
   const fe = interruptor('¿Llegó la factura electrónica?', false);
@@ -169,15 +232,13 @@ export function pantallaCompra(cont: HTMLElement, params: URLSearchParams): void
   const guardar = botonConAviso('Guardar compra', async () => {
     if (!proveedor.valor()) throw new Error('FALTA_PROVEEDOR');
     if (!lineas.length) throw new Error('SIN_LINEAS');
-    const sinCosto = lineas.find((l) => !l.costo.valor());
-    if (sinCosto) throw new Error(`Falta el costo de ${sinCosto.nombre}.`);
     if (modoPago === 'parte' && !pagado.valor()) throw new Error('Escribe cuánto pagaste.');
     foto.validar();
     const t = recalcular();
     const u = foto.ubicacion();
     const r = await enviar<{ pendiente: number }>('registrar_compra', { p: {
       id, turno, proveedor: proveedor.valor(), numero: numero.valor() || null, total: t,
-      lineas: lineas.map((l) => ({ producto: l.producto, unidades: l.unidades, costo_linea: l.costo.valor() })),
+      lineas: lineas.map((l) => ({ producto: l.producto, unidades: l.unidades, costo_linea: l.subtotal })),
       pagos: modoPago === 'nada' ? [] : pagos.pagos(), fe_recibida: fe.valor(), envases_devueltos: leerCantidad(envases.valor()) ?? 0, fotos: foto.rutas(),
       lat: u?.lat, lon: u?.lon, precision: u?.precision } }, `Compra ${pesos(t)}`);
     avisarAlVolver(r.estado === 'enviado' && r.datos.pendiente > 0
@@ -189,8 +250,8 @@ export function pantallaCompra(cont: HTMLElement, params: URLSearchParams): void
   pintarPago();
   cont.replaceChildren(titulo('Compra', volver),
     tarjeta(proveedor.raiz, numero.raiz),
-    tarjeta(el('h2', {}, 'Productos que llegaron'), buscador, teclas, formNuevo, vacia, lista,
-      el('div', { clase: 'fila total' }, el('span', {}, 'Total factura'), totalTxt)),
+    tarjeta(el('h2', {}, 'Productos que llegaron'), chipsCat, select, formNuevo, captura),
+    tarjeta(cabTicket, ticket, el('div', { clase: 'fila total' }, el('span', {}, 'Total factura'), totalTxt)),
     tarjeta(el('h2', {}, '¿Cuánto pagaste?'), botonesPago, pagado.raiz, debe, pagos.raiz),
     tarjeta(foto.raiz),
     el('details', { clase: 'tarjeta' }, el('summary', {}, 'Más datos (opcional)'), fe.raiz, envases.raiz),

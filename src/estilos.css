@@ -202,3 +202,19 @@ input.buscador.lleno { font-weight: 600; background: var(--primario-claro); bord
 .tecla-producto, .mosaico { overflow-wrap: anywhere; hyphens: auto; }
 .teclas-productos { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .tecla-producto, .mosaico { hyphens: manual; overflow-wrap: break-word; }
+
+/* ── Ronda 14: compra como el MVP de Google (captura + ticket plano) ── */
+.chips.desliza { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
+.chips.desliza .chip { flex: none; }
+.captura { border: 2px solid var(--primario-claro); border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.paquetes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.paquete-btn { min-height: 56px; border-radius: 12px; border: 1px solid var(--borde); background: #fff; font: 700 18px Inter, system-ui, sans-serif; color: var(--primario); display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.paquete-btn small { font-size: 13px; font-weight: 500; color: var(--suave); }
+.paquete-btn:active { background: var(--primario-claro); }
+.reinicio { grid-column: 1 / -1; justify-self: end; color: var(--error); }
+.dos-campos { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: end; }
+input.grande-num { height: 52px; font-size: 20px; font-weight: 700; text-align: center; }
+.ticket { display: flex; flex-direction: column; }
+.fila-ticket { display: grid; grid-template-columns: 1fr auto 44px; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--gris); cursor: pointer; }
+.fila-ticket .info { display: flex; flex-direction: column; }
+.fila-ticket .quitar { width: 44px; height: 44px; border: 0; background: transparent; color: var(--error); font-size: 20px; font-weight: 700; }
