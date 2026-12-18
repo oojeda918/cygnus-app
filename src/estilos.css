@@ -231,5 +231,5 @@ input.grande-num { height: 52px; font-size: 20px; font-weight: 700; text-align: 
 @media (prefers-reduced-motion: reduce) { .confirmacion, .fila-ticket.recien { animation: none; } .fila-ticket.recien { background: #DCFCE7; } }
 .fila-ticket { padding-left: 8px; padding-right: 4px; }
 .zona-agregar { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--gris); padding-top: 12px; margin-top: 4px; } .seccion-pago { display: flex; flex-direction: column; gap: 14px; }
-.espacio-pulgar { height: 70dvh; }
+.espacio-pulgar { height: 35dvh; }
 html, body { overflow-anchor: none; }
