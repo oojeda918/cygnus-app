@@ -54,6 +54,8 @@ export function mensajeError(e: unknown): string {
     return MENSAJES[codigo]!;
   }
   if (esErrorDeRed(e)) return 'Sin señal. Intenta otra vez.';
+  // Mensajes escritos para la persona en las pantallas (ej. "Escribe el nombre."): se muestran tal cual.
+  if (e instanceof Error && /^[¿¡A-ZÁÉÍÓÚÑ]/.test(texto) && /[.?!]$/.test(texto) && !/[a-z]+_[a-z]+|\(|\{/i.test(texto)) return texto;
   return 'Algo salió mal. Intenta otra vez.';
 }
 

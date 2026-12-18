@@ -74,6 +74,8 @@ export interface OpBuscable {
   textoVacio?: string;
   /** Si no está en la lista, ofrece "Crear «X»" ahí mismo (R13-7). Devuelve la opción creada. */
   crear?: (texto: string) => Promise<Opcion | null>;
+  /** Texto del botón fijo para crear (ej. "Proveedor nuevo"). */
+  textoCrear?: string;
   /** Para "agregar a una lista": después de elegir, el campo queda vacío y listo para otra búsqueda. */
   limpiarAlElegir?: boolean;
 }
@@ -99,6 +101,46 @@ export function campoBuscable(etiqueta: string, opciones: Opcion[], op: OpBuscab
     : null;
   const raiz = el('div', { clase: 'campo buscable' }, el('label', { atributos: { for: id } }, etiqueta), chips,
     el('div', { clase: 'caja-buscador' }, input, limpiar), lista, aviso.raiz);
+
+  // Botón fijo "+ Crear nuevo" debajo del campo, con su propio formulario (no depende de la lista flotante).
+  if (op.crear) {
+    const nombreNuevo = el('input', { clase: 'texto', atributos: { type: 'text', autocomplete: 'off', 'aria-label': `Nombre (${op.textoCrear ?? 'nuevo'})` } });
+    nombreNuevo.autocapitalize = 'words';
+    const avisoNuevo = avisoError();
+    const guardarNuevo = el('button', { clase: 'boton', atributos: { type: 'button' } }, 'Guardar');
+    const formNuevo = el('div', { clase: 'crear-en-linea', atributos: { hidden: '' } },
+      el('label', {}, `Nombre del ${(op.textoCrear ?? 'nuevo').toLowerCase()}`, nombreNuevo), avisoNuevo.raiz, guardarNuevo,
+      el('button', { clase: 'enlace mini', atributos: { type: 'button' }, al: { click: () => { formNuevo.hidden = true; abrirNuevo.hidden = false; } } }, 'Cancelar'));
+    const abrirNuevo = el('button', { clase: 'enlace crear-nuevo', atributos: { type: 'button' } }, `+ ${op.textoCrear ?? 'Crear nuevo'}`);
+    abrirNuevo.addEventListener('click', () => {
+      nombreNuevo.value = elegido ? '' : input.value.trim();
+      cerrar();
+      formNuevo.hidden = false;
+      abrirNuevo.hidden = true;
+      nombreNuevo.focus();
+    });
+    guardarNuevo.addEventListener('click', async () => {
+      const texto = nombreNuevo.value.trim();
+      avisoNuevo.mostrar(null);
+      if (!texto) { avisoNuevo.mostrar('Escribe el nombre.'); return; }
+      const repetido = opciones.find((o) => normalizar(o.texto) === normalizar(texto));
+      if (repetido) { elegir(repetido); formNuevo.hidden = true; abrirNuevo.hidden = false; return; }
+      guardarNuevo.disabled = true;
+      guardarNuevo.textContent = 'Guardando…';
+      try {
+        const nueva = await op.crear!(texto);
+        if (nueva) { opciones.push(nueva); elegir(nueva); }
+        formNuevo.hidden = true;
+        abrirNuevo.hidden = false;
+      } catch (e) {
+        avisoNuevo.mostrar(mensajeError(e));
+      } finally {
+        guardarNuevo.disabled = false;
+        guardarNuevo.textContent = 'Guardar';
+      }
+    });
+    raiz.append(abrirNuevo, formNuevo);
+  }
 
   const cerrar = () => { lista.hidden = true; input.setAttribute('aria-expanded', 'false'); limpiar.hidden = !input.value; };
   const elegir = (o: Opcion) => {

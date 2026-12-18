@@ -24,6 +24,7 @@ export async function pantallaFiado(cont: HTMLElement, params: URLSearchParams):
   let clienteNuevo: { id: string; nombre: string; celular: string } | null = null;
   const cliente = campoBuscable('Cliente', c.clientes.filter((x) => x.activo).map((x) => ({ valor: x.id, texto: x.nombre, detalle: x.celular ?? undefined })), {
     textoVacio: 'Escribe el nombre del cliente',
+    textoCrear: 'Cliente nuevo',
     crear: async (nombre) => {
       clienteNuevo = { id: uuid(), nombre, celular: '' };
       await enviar('crear_cliente', { p_id: clienteNuevo.id, p_nombre: nombre, p_celular: null }, 'Cliente nuevo');

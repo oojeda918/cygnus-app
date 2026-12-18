@@ -6,7 +6,7 @@ import { cargarCatalogo, catalogo, productosSede } from '../app/catalogo';
 import { consultar, enviar } from '../app/envio';
 import { fotos } from '../app/fotos';
 import {
-  boton, botonConAviso, campo, campoBuscable, campoMonto, el, interruptor, pesos, selector, tarjeta, titulo, uuid,
+  boton, botonConAviso, campo, campoBuscable, campoMonto, el, pesos, selector, tarjeta, titulo, uuid,
 } from '../app/kit';
 import { avisarAlVolver, ir } from '../app/rutas';
 import { conexion } from '../datos/cliente';
@@ -32,6 +32,7 @@ export function pantallaCompra(cont: HTMLElement, params: URLSearchParams): void
   const proveedor = campoBuscable('Proveedor', c.proveedores.filter((p) => p.activo).map((p) => ({ valor: p.id, texto: p.nombre,
     detalle: p.dias_credito ? `${p.dias_credito} días de crédito` : 'De contado' })), {
     textoVacio: 'Escribe el nombre del proveedor',
+    textoCrear: 'Proveedor nuevo',
     crear: async (nombre) => {
       const nuevo = uuid();
       await enviar('crear_proveedor', { p_id: nuevo, p_nombre: nombre, p_celular: null, p_dias_credito: 0 }, 'Proveedor nuevo');
@@ -123,6 +124,7 @@ export function pantallaCompra(cont: HTMLElement, params: URLSearchParams): void
       el('button', { clase: 'enlace mini reinicio', atributos: { type: 'button' }, al: { click: () => { cantidad.value = ''; vistaPrevia(); } } }, '✕ Borrar cantidad'));
     ultimo = null;
     void ultimoCosto(idp).then((u) => { if (select.value === idp) { ultimo = u; vistaPrevia(); } });
+    tituloCaptura.textContent = productos.find((p) => p.id === idp)?.nombre ?? '';
     captura.hidden = false;
     vistaPrevia();
   };
@@ -134,7 +136,11 @@ export function pantallaCompra(cont: HTMLElement, params: URLSearchParams): void
     prepararCaptura(select.value);
   });
   const avisoLinea = el('p', { clase: 'aviso-error', atributos: { role: 'alert', hidden: '' } });
-  const agregarBtn = el('button', { clase: 'boton', atributos: { type: 'button' } }, '➕ Agregar a la factura');
+  const agregarBtn = el('button', { clase: 'boton', atributos: { type: 'button' } }, '➕ Agregar este producto a la factura');
+  const tituloCaptura = el('h3', { clase: 'titulo-captura' });
+  const confirmacion = el('p', { clase: 'nota nota-ok confirmacion', atributos: { role: 'status', hidden: '' } });
+  let recien: string | null = null;
+  let temporizador = 0;
   agregarBtn.addEventListener('click', () => {
     const idp = select.value;
     const u = unidades();
@@ -144,17 +150,24 @@ export function pantallaCompra(cont: HTMLElement, params: URLSearchParams): void
     if (u <= 0) { avisoLinea.textContent = 'Escribe cuántas unidades llegaron (o usa +30, +24…).'; avisoLinea.hidden = false; return; }
     if (v <= 0) { avisoLinea.textContent = 'Escribe el subtotal que dice la factura para este producto.'; avisoLinea.hidden = false; return; }
     const ya = lineas.find((l) => l.producto === idp);
+    const nombre = productos.find((p) => p.id === idp)?.nombre ?? '';
     if (ya) { ya.unidades += u; ya.subtotal += v; }
-    else lineas.push({ producto: idp, nombre: productos.find((p) => p.id === idp)?.nombre ?? '', unidades: u, subtotal: v });
+    else lineas.push({ producto: idp, nombre, unidades: u, subtotal: v });
+    recien = idp;
+    confirmacion.textContent = ya ? `✓ Se sumaron ${u} und a ${nombre} (ahora ${ya.unidades} und)` : `✓ ${nombre} · ${u} und · ${pesos(v)} agregado a la factura`;
+    confirmacion.hidden = false;
+    clearTimeout(temporizador);
+    temporizador = window.setTimeout(() => { confirmacion.hidden = true; recien = null; pintarTicket(); }, 4000);
+    navigator.vibrate?.(30);
     select.value = '';
     cantidad.value = '';
     subtotal.fijar(null);
     captura.hidden = true;
     pintarTicket();
     recalcular();
-    ticket.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    ticket.querySelector('.recien')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
   });
-  captura.append(paquetes,
+  captura.append(tituloCaptura, paquetes,
     el('div', { clase: 'dos-campos' },
       el('div', { clase: 'campo' }, el('label', { atributos: { for: 'compra-cantidad' } }, 'Cantidad (unidades)'), cantidad),
       subtotal.raiz),
@@ -168,7 +181,7 @@ export function pantallaCompra(cont: HTMLElement, params: URLSearchParams): void
     ticket.replaceChildren(...lineas.map((l) => {
       const quitar = el('button', { clase: 'quitar', atributos: { type: 'button', 'aria-label': `Quitar ${l.nombre}` } }, '✕');
       quitar.addEventListener('click', (e) => { e.stopPropagation(); lineas.splice(lineas.indexOf(l), 1); pintarTicket(); recalcular(); });
-      const fila = el('div', { clase: 'fila-ticket', atributos: { role: 'button', tabindex: '0', 'aria-label': `Editar ${l.nombre}` } },
+      const fila = el('div', { clase: `fila-ticket ${recien === l.producto ? 'recien' : ''}`, atributos: { role: 'button', tabindex: '0', 'aria-label': `Editar ${l.nombre}` } },
         el('span', { clase: 'info' }, el('strong', {}, l.nombre), el('small', {}, `${l.unidades} und · ${pesos(Math.round(l.subtotal / l.unidades))} c/u`)),
         el('span', { clase: 'num' }, pesos(l.subtotal)), quitar);
       const editar = () => {
@@ -225,7 +238,13 @@ export function pantallaCompra(cont: HTMLElement, params: URLSearchParams): void
   pintarTicket();
 
   // ── Más datos (opcional, R13-9) ──
-  const fe = interruptor('¿Llegó la factura electrónica?', false);
+  // Factura electrónica obligatoria (ronda 15): el dueño necesita saber quién le debe factura electrónica.
+  let feRecibida: boolean | null = null;
+  const botonesFe = el('div', { clase: 'opciones-pago', atributos: { role: 'radiogroup', 'aria-label': '¿Llegó la factura electrónica?' } });
+  const pintarFe = () => botonesFe.replaceChildren(...([[true, 'Sí, ya llegó'], [false, 'No, la quedaron debiendo']] as const).map(([v, t]) =>
+    el('button', { clase: `opcion-pago ${feRecibida === v ? 'activo' : ''}`, atributos: { type: 'button', role: 'radio', 'aria-checked': String(feRecibida === v) },
+      al: { click: () => { feRecibida = v; pintarFe(); } } }, t)));
+  pintarFe();
   const envases = campo('Envases devueltos', { modo: 'numeric' });
   const foto = fotos('Foto de la factura', { minimo: 1 });
 
@@ -233,13 +252,14 @@ export function pantallaCompra(cont: HTMLElement, params: URLSearchParams): void
     if (!proveedor.valor()) throw new Error('FALTA_PROVEEDOR');
     if (!lineas.length) throw new Error('SIN_LINEAS');
     if (modoPago === 'parte' && !pagado.valor()) throw new Error('Escribe cuánto pagaste.');
+    if (feRecibida === null) throw new Error('Responde si llegó la factura electrónica.');
     foto.validar();
     const t = recalcular();
     const u = foto.ubicacion();
     const r = await enviar<{ pendiente: number }>('registrar_compra', { p: {
       id, turno, proveedor: proveedor.valor(), numero: numero.valor() || null, total: t,
       lineas: lineas.map((l) => ({ producto: l.producto, unidades: l.unidades, costo_linea: l.subtotal })),
-      pagos: modoPago === 'nada' ? [] : pagos.pagos(), fe_recibida: fe.valor(), envases_devueltos: leerCantidad(envases.valor()) ?? 0, fotos: foto.rutas(),
+      pagos: modoPago === 'nada' ? [] : pagos.pagos(), fe_recibida: feRecibida, envases_devueltos: leerCantidad(envases.valor()) ?? 0, fotos: foto.rutas(),
       lat: u?.lat, lon: u?.lon, precision: u?.precision } }, `Compra ${pesos(t)}`);
     avisarAlVolver(r.estado === 'enviado' && r.datos.pendiente > 0
       ? `Compra guardada. Quedan ${pesos(r.datos.pendiente)} por pagar al proveedor; el dueño ya fue avisado.`
@@ -250,10 +270,11 @@ export function pantallaCompra(cont: HTMLElement, params: URLSearchParams): void
   pintarPago();
   cont.replaceChildren(titulo('Compra', volver),
     tarjeta(proveedor.raiz, numero.raiz),
-    tarjeta(el('h2', {}, 'Productos que llegaron'), chipsCat, select, formNuevo, captura),
+    tarjeta(el('h2', {}, 'Productos que llegaron'), confirmacion, chipsCat, select, formNuevo, captura),
     tarjeta(cabTicket, ticket, el('div', { clase: 'fila total' }, el('span', {}, 'Total factura'), totalTxt)),
     tarjeta(el('h2', {}, '¿Cuánto pagaste?'), botonesPago, pagado.raiz, debe, pagos.raiz),
     tarjeta(foto.raiz),
-    el('details', { clase: 'tarjeta' }, el('summary', {}, 'Más datos (opcional)'), fe.raiz, envases.raiz),
+    tarjeta(el('h2', {}, '¿Llegó la factura electrónica?'), el('p', { clase: 'ayuda' }, 'Si no llegó, queda en tu lista de facturas electrónicas por cobrar al proveedor.'), botonesFe),
+    el('details', { clase: 'tarjeta' }, el('summary', {}, 'Más datos (opcional)'), envases.raiz),
     guardar.raiz);
 }
