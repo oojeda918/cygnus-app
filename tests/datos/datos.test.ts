@@ -100,3 +100,13 @@ describe('almacenConRespaldo (Safari no deja guardar la foto)', () => {
     expect(subidas).toEqual(['n/s/2026-12/a.webp']);
   });
 });
+
+describe('mensajeError', () => {
+  it('muestra tal cual los mensajes escritos para la persona y traduce los códigos', async () => {
+    const { mensajeError } = await import('../../src/app/errores');
+    expect(mensajeError(new Error('Responde si llegó la factura electrónica.'))).toBe('Responde si llegó la factura electrónica.');
+    expect(mensajeError(new Error('FALTA_PROVEEDOR'))).toBe('Elige el proveedor.');
+    expect(mensajeError(new Error('column reference "x" is ambiguous'))).toBe('Algo salió mal. Intenta otra vez.');
+    expect(mensajeError(new Error('Invalid login credentials'))).not.toBe('Invalid login credentials');
+  });
+});

@@ -218,3 +218,15 @@ input.grande-num { height: 52px; font-size: 20px; font-weight: 700; text-align: 
 .fila-ticket { display: grid; grid-template-columns: 1fr auto 44px; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--gris); cursor: pointer; }
 .fila-ticket .info { display: flex; flex-direction: column; }
 .fila-ticket .quitar { width: 44px; height: 44px; border: 0; background: transparent; color: var(--error); font-size: 20px; font-weight: 700; }
+
+/* ── Ronda 15: crear en línea, confirmación al agregar y resalte en el ticket ── */
+.crear-nuevo { align-self: flex-start; font-weight: 700; }
+.crear-en-linea { border: 2px dashed var(--primario); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.crear-en-linea label { display: flex; flex-direction: column; gap: 6px; font-weight: 600; }
+.titulo-captura { margin: 0; font-size: 20px; }
+.confirmacion { font-weight: 700; animation: aparecer .25s ease-out; }
+@keyframes aparecer { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+.fila-ticket.recien { animation: resaltar 2.5s ease-out; border-radius: 10px; }
+@keyframes resaltar { 0%, 40% { background: #DCFCE7; box-shadow: 0 0 0 2px #16A34A inset; } 100% { background: transparent; box-shadow: none; } }
+@media (prefers-reduced-motion: reduce) { .confirmacion, .fila-ticket.recien { animation: none; } .fila-ticket.recien { background: #DCFCE7; } }
+.fila-ticket { padding-left: 8px; padding-right: 4px; }
