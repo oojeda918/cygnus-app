@@ -2,6 +2,7 @@
 import { bolsillosSede, catalogo, nombreSede, parametro, personasSede, sedeActiva } from '../app/catalogo';
 import { consultar, enviar } from '../app/envio';
 import { campoFirma } from '../app/firma';
+import { textoRecibo, type TipoRecibo } from '../app/recibos';
 import { fotos } from '../app/fotos';
 import {
   areaTexto, aviso, boton, botonConAviso, campo, campoMonto, el, interruptor, mosaicos, pesos, selector, tarjeta, titulo, uuid,
@@ -107,55 +108,83 @@ export async function pantallaGasto(cont: HTMLElement, params: URLSearchParams):
 }
 
 // ── Pago de turno (FR-006) ──
-export function pantallaPagoTurno(cont: HTMLElement, params: URLSearchParams): void {
-  // Ronda 18: sin foto. En efectivo firma quien recibe; al guardar se le envía el recibo por WhatsApp.
-  const turno = params.get('turno')!;
+/** Firma visible solo cuando la plata sale de un bolsillo de efectivo (rondas 18-19). */
+function firmaSiEfectivo(pagos: () => { bolsillo: string; valor: number }[], nombre: () => string, valor: () => number) {
   const c = catalogo();
-  const defecto = Number(parametro('valor_turno_defecto', 60000));
-  const personas = personasSede();
-  const esEfectivo = () => pagos.pagos().some((x) => c.bolsillos.find((b) => b.id === x.bolsillo)?.es_efectivo);
-  const nombreDe = () => personas.find((x) => x.id === persona.valor())?.nombre.split(' ')[0] ?? 'quien recibe';
   const firma = campoFirma('Firma de quien recibe la plata');
-  const cajaFirma = tarjeta(firma.raiz);
-  const pintarFirma = () => {
-    cajaFirma.hidden = !esEfectivo();
-    firma.raiz.querySelector('label')!.textContent = `${nombreDe()}: firma que recibiste ${pesos(valor.valor() ?? 0)}`;
+  const caja = tarjeta(firma.raiz);
+  const esEfectivo = () => pagos().some((x) => c.bolsillos.find((b) => b.id === x.bolsillo)?.es_efectivo);
+  const pintar = () => {
+    caja.hidden = !esEfectivo();
+    firma.raiz.querySelector('label')!.textContent = `${nombre()}: firma que recibiste ${pesos(valor())}`;
   };
-  const pagos = pagosMixtos('¿De dónde salió la plata?', undefined, () => pintarFirma());
-  const valor = campoMonto({ etiqueta: 'Valor', alCambiar: (v) => pagos.fijarTotal(v) });
-  const persona = selector('¿A quién?', personas.map((p) => ({ valor: p.id, texto: p.nombre })));
-  persona.select.addEventListener('change', () => {
-    const p = personas.find((x) => x.id === persona.valor());
-    const v = p?.valor_turno ?? defecto;
-    valor.fijar(v);
-    pagos.fijarTotal(v);
-  });
-  const id = uuid();
-  const guardar = botonConAviso('Guardar pago de turno', async () => {
-    if (!persona.valor()) throw new Error('FALTA_PERSONA');
-    if (!valor.valor()) throw new Error('VALOR_INVALIDO');
-    const efectivo = esEfectivo();
-    if (efectivo && !firma.firmado()) throw new Error('FALTA_FIRMA');
-    const rutas = efectivo ? [await firma.guardar()] : [];
-    const r = await enviar('registrar_movimiento', { p: { id, turno, tipo: 'pago_turno', persona: persona.valor(), valor: valor.valor(),
-      pagos: pagos.pagos(), fotos: rutas } }, `Pago de turno ${pesos(valor.valor())}`);
-    const p = personas.find((x) => x.id === persona.valor())!;
-    const medios = pagos.pagos().map((x) => c.bolsillos.find((b) => b.id === x.bolsillo)?.nombre).filter(Boolean).join(' y ');
-    pantallaRecibo(cont, { movimiento: id, enviado: r.estado === 'enviado', persona: p, valor: valor.valor()!, medios });
-  });
-  pintarFirma();
-  cont.replaceChildren(titulo('Pago de turno', volverTurno), tarjeta(persona.raiz, valor.raiz), tarjeta(pagos.raiz), cajaFirma, guardar.raiz);
+  return {
+    caja, pintar,
+    /** Valida y guarda la firma si hace falta; devuelve las rutas para `fotos`. */
+    async rutas(): Promise<string[]> {
+      if (!esEfectivo()) return [];
+      if (!firma.firmado()) throw new Error('FALTA_FIRMA');
+      return [await firma.guardar()];
+    },
+  };
 }
 
-/** Después de guardar: recibo por WhatsApp para quien recibió el pago (ronda 18). */
-export function pantallaRecibo(cont: HTMLElement, d: { movimiento: string; enviado: boolean; persona: { id: string; nombre: string; celular: string | null }; valor: number; medios: string; fecha?: string }): void {
+const mediosDe = (pagos: { bolsillo: string }[]) =>
+  pagos.map((x) => catalogo().bolsillos.find((b) => b.id === x.bolsillo)?.nombre).filter(Boolean).join(' y ');
+
+/** Pago de turno y vale: misma pantalla con firma en efectivo y recibo por WhatsApp al guardar. */
+function pantallaPagoPersona(cont: HTMLElement, params: URLSearchParams, tipo: TipoRecibo): void {
+  const turno = params.get('turno')!;
+  const esVale = tipo === 'vale';
+  const defecto = Number(parametro('valor_turno_defecto', 60000));
+  const personas = personasSede();
+  const nombreDe = () => personas.find((x) => x.id === persona.valor())?.nombre.split(' ')[0] ?? 'Quien recibe';
+  const pagos = pagosMixtos('¿De dónde salió la plata?', undefined, () => firma.pintar());
+  const valor = campoMonto({ etiqueta: 'Valor', alCambiar: (v) => { pagos.fijarTotal(v); firma.pintar(); } });
+  const firma = firmaSiEfectivo(() => pagos.pagos(), nombreDe, () => valor.valor() ?? 0);
+  const persona = selector('¿A quién?', personas.map((p) => ({ valor: p.id, texto: p.nombre })));
+  persona.select.addEventListener('change', () => {
+    if (!esVale) {
+      const v = personas.find((x) => x.id === persona.valor())?.valor_turno ?? defecto;
+      valor.fijar(v);
+      pagos.fijarTotal(v);
+    }
+    firma.pintar();
+  });
+  const concepto = esVale ? areaTexto('Motivo (opcional)') : null;
+  const id = uuid();
+  const nombreTipo = esVale ? 'Vale' : 'Pago de turno';
+  const guardar = botonConAviso(esVale ? 'Guardar vale' : 'Guardar pago de turno', async () => {
+    if (!persona.valor()) throw new Error('FALTA_PERSONA');
+    if (!valor.valor()) throw new Error('VALOR_INVALIDO');
+    const rutas = await firma.rutas();
+    const r = await enviar('registrar_movimiento', { p: { id, turno, tipo, persona: persona.valor(), valor: valor.valor(),
+      concepto: concepto?.valor(), pagos: pagos.pagos(), fotos: rutas } }, `${nombreTipo} ${pesos(valor.valor())}`);
+    const p = personas.find((x) => x.id === persona.valor())!;
+    pantallaRecibo(cont, { tipo, movimiento: id, enviado: r.estado === 'enviado', persona: p, valor: valor.valor()!, medios: mediosDe(pagos.pagos()) });
+  });
+  firma.pintar();
+  cont.replaceChildren(titulo(nombreTipo, volverTurno),
+    esVale ? aviso('El vale queda pendiente hasta que el dueño lo apruebe.') : el('span'),
+    tarjeta(persona.raiz, valor.raiz, ...(concepto ? [concepto.raiz] : [])), tarjeta(pagos.raiz), firma.caja, guardar.raiz);
+}
+
+export function pantallaPagoTurno(cont: HTMLElement, params: URLSearchParams): void {
+  pantallaPagoPersona(cont, params, 'pago_turno');
+}
+
+/** Después de guardar (o desde "sin recibo"): recibo por WhatsApp para quien recibió la plata. */
+export function pantallaRecibo(cont: HTMLElement, d: { tipo: TipoRecibo; movimiento: string; enviado: boolean;
+  persona: { id: string; nombre: string; celular: string | null }; valor: number; medios: string; fecha?: string }): void {
   const c = catalogo();
   const nd = c.personas.find((x) => x.perfil === 'dueno')?.nombre.split(' ')[0];
-  const dueno = nd ? `a ${nd}` : 'al dueño';
-  const hoy = new Date(d.fecha ?? Date.now()).toLocaleDateString('es-CO', { day: 'numeric', month: 'long' });
-  const texto = `Hola ${d.persona.nombre.split(' ')[0]}, te pagamos ${pesos(d.valor)} por tu turno del ${hoy} en ${nombreSede(sedeActiva())}`
-    + `${d.medios ? ` (${d.medios})` : ''}. Si algo no está bien, avísale ${dueno}. Gracias.`;
-  const celular = campo(`Celular de ${d.persona.nombre.split(' ')[0]}`, { modo: 'tel', valor: d.persona.celular ?? '' });
+  const primer = d.persona.nombre.split(' ')[0] ?? d.persona.nombre;
+  const texto = textoRecibo(d.tipo, {
+    nombre: primer, valor: pesos(d.valor), sede: nombreSede(sedeActiva()), medio: d.medios || 'Efectivo',
+    fecha: new Date(d.fecha ?? Date.now()).toLocaleDateString('es-CO', { day: 'numeric', month: 'long' }),
+    dueno: nd ? `a ${nd}` : 'al dueño',
+  });
+  const celular = campo(`Celular de ${primer}`, { modo: 'tel', valor: d.persona.celular ?? '' });
   const listo = el('div', { atributos: { hidden: '' } }, aviso('Si ya enviaste el mensaje en WhatsApp, vuelve al turno.', 'ok'));
   // Enlace real (no window.open después de esperar): Safari bloquea las ventanas abiertas tarde.
   const error = el('p', { clase: 'aviso-error', atributos: { role: 'alert', hidden: '' } });
@@ -175,34 +204,17 @@ export function pantallaRecibo(cont: HTMLElement, d: { movimiento: string; envia
     if (d.enviado) void consultar('marcar_recibo', { p_movimiento: d.movimiento }).catch(() => undefined);
     listo.hidden = false;
   });
-  cont.replaceChildren(titulo(d.fecha ? 'Recibo del pago' : 'Pago guardado', volverTurno),
-    aviso(`Pago de turno de ${pesos(d.valor)} para ${d.persona.nombre}.`, 'ok'),
+  const queFue = d.tipo === 'vale' ? 'Vale' : 'Pago de turno';
+  cont.replaceChildren(titulo(d.fecha ? `Recibo del ${queFue.toLowerCase()}` : `${queFue} guardado`, volverTurno),
+    aviso(`${queFue} de ${pesos(d.valor)} para ${d.persona.nombre}.${d.tipo === 'vale' && !d.fecha ? ' Queda pendiente de aprobación del dueño.' : ''}`, 'ok'),
     tarjeta(el('h2', {}, 'Recibo por WhatsApp'), el('p', { clase: 'ayuda' }, 'Así la persona confirma que recibió la plata. El dueño ve si se envió.'),
       el('p', { clase: 'vista-mensaje' }, texto), celular.raiz, error, abrir, listo),
     boton('Volver al turno', volverTurno, 'boton secundario'));
 }
 
-// ── Vale (queda pendiente de aprobación, FR-007) ──
+// ── Vale: queda pendiente de aprobación (FR-007); firma en efectivo y recibo por WhatsApp (ronda 19) ──
 export function pantallaVale(cont: HTMLElement, params: URLSearchParams): void {
-  const turno = params.get('turno')!;
-  const personas = personasSede();
-  const pagos = pagosMixtos('¿De dónde salió la plata?');
-  const valor = campoMonto({ etiqueta: 'Valor', alCambiar: (v) => pagos.fijarTotal(v) });
-  const persona = selector('¿A quién?', personas.map((p) => ({ valor: p.id, texto: p.nombre })));
-  const concepto = areaTexto('Motivo (opcional)');
-  const foto = fotos('Foto del vale firmado', { minimo: 1 });
-  const id = uuid();
-  const guardar = botonConAviso('Guardar vale', async () => {
-    if (!persona.valor()) throw new Error('FALTA_PERSONA');
-    if (!valor.valor()) throw new Error('VALOR_INVALIDO');
-    foto.validar();
-    const u = foto.ubicacion();
-    await enviar('registrar_movimiento', { p: { id, turno, tipo: 'vale', persona: persona.valor(), valor: valor.valor(), concepto: concepto.valor(),
-      pagos: pagos.pagos(), fotos: foto.rutas(), lat: u?.lat, lon: u?.lon, precision: u?.precision } }, `Vale ${pesos(valor.valor())}`);
-    volverTurno();
-  });
-  cont.replaceChildren(titulo('Vale', volverTurno), aviso('El vale queda pendiente hasta que el dueño lo apruebe.'),
-    tarjeta(persona.raiz, valor.raiz, concepto.raiz), tarjeta(pagos.raiz), tarjeta(foto.raiz), guardar.raiz);
+  pantallaPagoPersona(cont, params, 'vale');
 }
 
 // ── Incentivo (FR-005b): empleado de la lista y foto del combo ──

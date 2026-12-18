@@ -110,3 +110,10 @@ describe('mensajeError', () => {
     expect(mensajeError(new Error('Invalid login credentials'))).not.toBe('Invalid login credentials');
   });
 });
+
+describe('recibos por WhatsApp (ronda 19)', () => {
+  it('llena los espacios y deja los desconocidos', async () => {
+    const { llenar } = await import('../../src/app/recibos');
+    expect(llenar('Hola {nombre}, {valor} {otro}', { nombre: 'Paola', valor: '$60.000' })).toBe('Hola Paola, $60.000 {otro}');
+  });
+});

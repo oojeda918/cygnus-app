@@ -7,7 +7,7 @@ import { actual, vigilarInactividad } from './app/sesion';
 import { pantallaCierre, pantallaConteo, pantallaDinero, pantallaEvidencias, pantallaResultado, pantallaRevisar } from './pantallas/cierre';
 import { pantallaCompra } from './pantallas/compra';
 import {
-  pantallaBolsillos, pantallaCategorias, pantallaMas, pantallaParametros, pantallaPersonas, pantallaProductos, pantallaProveedores,
+  pantallaBolsillos, pantallaCategorias, pantallaMas, pantallaMensajes, pantallaParametros, pantallaPersonas, pantallaProductos, pantallaProveedores,
 } from './pantallas/dueno/ajustes';
 import { pantallaCierresDueno } from './pantallas/dueno/cierres';
 import { pantallaCuentas } from './pantallas/dueno/cuentas';
@@ -50,6 +50,7 @@ registrar('config-categorias', pantallaCategorias, 'mas');
 registrar('config-bolsillos', pantallaBolsillos, 'mas');
 registrar('config-proveedores', pantallaProveedores, 'mas');
 registrar('config-parametros', pantallaParametros, 'mas');
+registrar('config-mensajes', pantallaMensajes, 'mas');
 
 async function alEntrar() {
   const yo = actual()!;
