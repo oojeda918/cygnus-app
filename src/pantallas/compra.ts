@@ -90,6 +90,14 @@ export function pantallaCompra(cont: HTMLElement, params: URLSearchParams): void
       al: { click: () => { filtro = ct; pintarChips(); pintarSelect(); } } }, ct || 'Todos')));
   };
 
+  /** Hace un cambio sin que el selector de productos se mueva en la pantalla (el pulgar queda en su sitio). */
+  const sinMover = (cambio: () => void) => {
+    const antes = select.getBoundingClientRect().top;
+    cambio();
+    const despues = select.getBoundingClientRect().top;
+    if (antes !== despues) window.scrollBy(0, despues - antes);
+  };
+
   // Zona de captura de una línea
   const cantidad = el('input', { clase: 'texto grande-num', atributos: { id: 'compra-cantidad', type: 'text', inputmode: 'numeric', placeholder: '0' } });
   const subtotal = campoMonto({ etiqueta: 'Subtotal en la factura', alCambiar: () => vistaPrevia() });
@@ -155,17 +163,19 @@ export function pantallaCompra(cont: HTMLElement, params: URLSearchParams): void
     else lineas.push({ producto: idp, nombre, unidades: u, subtotal: v });
     recien = idp;
     confirmacion.textContent = ya ? `✓ Se sumaron ${u} und a ${nombre} (ahora ${ya.unidades} und)` : `✓ ${nombre} · ${u} und · ${pesos(v)} agregado a la factura`;
-    confirmacion.hidden = false;
     clearTimeout(temporizador);
-    temporizador = window.setTimeout(() => { confirmacion.hidden = true; recien = null; pintarTicket(); }, 4000);
+    temporizador = window.setTimeout(() => sinMover(() => { confirmacion.hidden = true; recien = null; pintarTicket(); }), 4000);
     navigator.vibrate?.(30);
-    select.value = '';
-    cantidad.value = '';
-    subtotal.fijar(null);
-    captura.hidden = true;
-    pintarTicket();
-    recalcular();
-    ticket.querySelector('.recien')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    // Ronda 16: la pantalla no se mueve; la factura crece arriba y el selector queda bajo el pulgar.
+    sinMover(() => {
+      confirmacion.hidden = false;
+      select.value = '';
+      cantidad.value = '';
+      subtotal.fijar(null);
+      captura.hidden = true;
+      pintarTicket();
+      recalcular();
+    });
   });
   captura.append(tituloCaptura, paquetes,
     el('div', { clase: 'dos-campos' },
@@ -268,13 +278,41 @@ export function pantallaCompra(cont: HTMLElement, params: URLSearchParams): void
   });
 
   pintarPago();
-  cont.replaceChildren(titulo('Compra', volver),
-    tarjeta(proveedor.raiz, numero.raiz),
-    tarjeta(el('h2', {}, 'Productos que llegaron'), confirmacion, chipsCat, select, formNuevo, captura),
-    tarjeta(cabTicket, ticket, el('div', { clase: 'fila total' }, el('span', {}, 'Total factura'), totalTxt)),
+  // Ronda 16: primero se agregan productos; el pago aparece al tocar "Terminé de agregar, ir al pago".
+  const zonaAgregar = el('div', { clase: 'zona-agregar' }, confirmacion, el('p', { clase: 'etiqueta' }, 'Agregar producto'), chipsCat, select, formNuevo, captura);
+  const avisoTerminar = el('p', { clase: 'aviso-error', atributos: { role: 'alert', hidden: '' } });
+  const terminar = el('button', { clase: 'boton secundario', atributos: { type: 'button' } }, 'Terminé de agregar, ir al pago ›');
+  const volverAgregar = el('button', { clase: 'enlace', atributos: { type: 'button', hidden: '' } }, '‹ Agregar más productos');
+  // Espacio al final mientras se agregan productos: deja margen para que la pantalla no salte.
+  const espacio = el('div', { clase: 'espacio-pulgar', atributos: { 'aria-hidden': 'true' } });
+  const seccionPago = el('div', { clase: 'seccion-pago', atributos: { hidden: '' } },
     tarjeta(el('h2', {}, '¿Cuánto pagaste?'), botonesPago, pagado.raiz, debe, pagos.raiz),
-    tarjeta(foto.raiz),
     tarjeta(el('h2', {}, '¿Llegó la factura electrónica?'), el('p', { clase: 'ayuda' }, 'Si no llegó, queda en tu lista de facturas electrónicas por cobrar al proveedor.'), botonesFe),
+    tarjeta(foto.raiz),
     el('details', { clase: 'tarjeta' }, el('summary', {}, 'Más datos (opcional)'), envases.raiz),
     guardar.raiz);
+  terminar.addEventListener('click', () => {
+    avisoTerminar.hidden = true;
+    if (!lineas.length) { avisoTerminar.textContent = 'Agrega al menos un producto.'; avisoTerminar.hidden = false; return; }
+    if (!captura.hidden && select.value) { avisoTerminar.textContent = 'Tienes un producto a medio cargar: agrégalo a la factura o bórralo.'; avisoTerminar.hidden = false; return; }
+    zonaAgregar.hidden = true;
+    terminar.hidden = true;
+    volverAgregar.hidden = false;
+    seccionPago.hidden = false;
+    espacio.hidden = true;
+    seccionPago.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  });
+  volverAgregar.addEventListener('click', () => {
+    zonaAgregar.hidden = false;
+    terminar.hidden = false;
+    volverAgregar.hidden = true;
+    seccionPago.hidden = true;
+    espacio.hidden = false;
+    select.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  });
+  cont.replaceChildren(titulo('Compra', volver),
+    tarjeta(proveedor.raiz, numero.raiz),
+    tarjeta(el('h2', {}, 'Productos que llegaron'), cabTicket, ticket, el('div', { clase: 'fila total' }, el('span', {}, 'Total factura'), totalTxt),
+      zonaAgregar, avisoTerminar, terminar, volverAgregar),
+    seccionPago, espacio);
 }
