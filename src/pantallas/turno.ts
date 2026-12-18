@@ -178,10 +178,10 @@ async function pantallaMiTurno(cont: HTMLElement, turno: string, info: InfoApert
       const detalle = [cat, quien, m.concepto, m.sale_de_base ? 'Sale de la base' : '', m.va_a_base ? 'Va a la base' : '', bolsillos].filter(Boolean).join(' · ');
       const chip = est && est.estado !== 'vigente' ? el('span', { clase: `estado-chip ${est.estado}` }, est.estado) : null;
       // Ronda 18: pago de turno sin recibo por WhatsApp → marca y botón para enviarlo
-      const sinRecibo = m.tipo === 'pago_turno' && (Array.isArray(m.recibos) ? !m.recibos.length : !m.recibos);
+      const sinRecibo = (m.tipo === 'pago_turno' || m.tipo === 'vale') && (Array.isArray(m.recibos) ? !m.recibos.length : !m.recibos);
       const persona = c.personas.find((p) => p.id === m.persona_id);
       const recibo = sinRecibo && persona ? el('span', {}, el('span', { clase: 'estado-chip pendiente' }, 'sin recibo'),
-        boton('Enviar recibo', () => pantallaRecibo(cont, { movimiento: m.id, enviado: true, persona, valor: m.valor, medios: bolsillos.replace(' + ', ' y '), fecha: m.creado_en }), 'enlace mini')) : null;
+        boton('Enviar recibo', () => pantallaRecibo(cont, { tipo: m.tipo as 'pago_turno' | 'vale', movimiento: m.id, enviado: true, persona, valor: m.valor, medios: bolsillos.replace(' + ', ' y '), fecha: m.creado_en }), 'enlace mini')) : null;
       return el('div', { clase: 'mov' },
         el('div', { clase: 'mov-cab' }, el('strong', {}, NOMBRE_TIPO[m.tipo] ?? m.tipo), el('span', { clase: 'num' }, `${m.tipo === 'entrada_base' ? '+' : ''}${pesos(m.valor)}`)),
         el('div', { clase: 'mov-det' }, el('span', {}, `${hora(m.creado_en)} · ${detalle}`), chip, recibo,

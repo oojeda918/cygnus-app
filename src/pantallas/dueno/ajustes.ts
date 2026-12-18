@@ -4,8 +4,9 @@ import { cargarCatalogo, catalogo, elegirSede, nombreSede, sedeActiva } from '..
 import { consultar } from '../../app/envio';
 import { mensajeError } from '../../app/errores';
 import {
-  aviso, boton, botonConAviso, campo, campoMonto, el, fila, interruptor, pesos, selector, tarjeta, titulo, uuid, vacio,
+  areaTexto, aviso, boton, botonConAviso, campo, campoMonto, el, fila, interruptor, pesos, selector, tarjeta, titulo, uuid, vacio,
 } from '../../app/kit';
+import { ESPACIOS, MENSAJES, llenar, type TipoRecibo } from '../../app/recibos';
 import { ir } from '../../app/rutas';
 import { bloquear, exigirYo, salirDelTodo } from '../../app/sesion';
 import { conexion } from '../../datos/cliente';
@@ -28,6 +29,7 @@ export function pantallaMas(cont: HTMLElement): void {
     ['config-bolsillos', 'Bolsillos'],
     ['config-proveedores', 'Proveedores'],
     ['config-parametros', 'Parámetros (semáforo, fiados, turnos)'],
+    ['config-mensajes', 'Mensajes de WhatsApp (recibos)'],
     ['stock', 'Stock de la sede'],
   ];
   cont.replaceChildren(titulo('Más'),
@@ -284,4 +286,50 @@ export function pantallaParametros(cont: HTMLElement): void {
       }, 'enlace mini'));
       return caja;
     }));
+}
+
+// ── Mensajes de WhatsApp (ronda 19): un texto por negocio para cada recibo ──
+export function pantallaMensajes(cont: HTMLElement): void {
+  const c = catalogo();
+  const neg = exigirYo().negocio;
+  const ejemplo: Record<string, string> = {
+    nombre: 'Paola', valor: pesos(60000), fecha: '18 de diciembre', sede: nombreSede(sedeActiva()) || 'Terreros', medio: 'Efectivo',
+    dueno: `a ${c.personas.find((x) => x.perfil === 'dueno')?.nombre.split(' ')[0] ?? 'Oscar'}`,
+  };
+  const caja = (tipo: TipoRecibo) => {
+    const m = MENSAJES[tipo];
+    const guardado = c.parametros.find((p) => p.clave === m.clave && p.sede_id === null)?.valor;
+    const area = areaTexto('Texto del mensaje');
+    area.input.rows = 5;
+    area.input.value = typeof guardado === 'string' && guardado.trim() ? guardado : m.original;
+    const vista = el('p', { clase: 'vista-mensaje' });
+    const pintar = () => { vista.textContent = llenar(area.input.value, ejemplo); };
+    area.input.addEventListener('input', pintar);
+    pintar();
+    const espacios = el('div', { clase: 'chips' }, ...ESPACIOS.map(([k, ayuda]) => el('button', {
+      clase: 'chip', atributos: { type: 'button', title: ayuda, 'aria-label': `Insertar ${k}: ${ayuda}` },
+      al: { click: () => {
+        const i = area.input.selectionStart ?? area.input.value.length;
+        area.input.setRangeText(k, i, area.input.selectionEnd ?? i, 'end');
+        area.input.focus();
+        pintar();
+      } } }, k)));
+    const guardar = botonConAviso('Guardar mensaje', async () => {
+      const texto = area.input.value.trim();
+      if (!texto) throw new Error('Escribe el mensaje.');
+      const { error } = await conexion().from('parametros').upsert({ negocio_id: neg, sede_id: null, clave: m.clave, valor: texto }, { onConflict: 'negocio_id,sede_id,clave' });
+      if (error) throw error;
+      await cargarCatalogo();
+      listo.hidden = false;
+      setTimeout(() => { listo.hidden = true; }, 4000);
+    });
+    const listo = el('div', { atributos: { hidden: '' } }, aviso('Guardado. Los próximos recibos usan este texto.', 'ok'));
+    return tarjeta(el('h2', {}, m.titulo), area.raiz,
+      el('p', { clase: 'ayuda' }, 'Toca una palabra para ponerla donde está el cursor; la app la cambia por el dato real.'), espacios,
+      el('p', { clase: 'etiqueta' }, 'Así le llega (ejemplo):'), vista, guardar.raiz, listo,
+      boton('Volver al texto original', () => { area.input.value = m.original; pintar(); }, 'enlace mini'));
+  };
+  cont.replaceChildren(titulo('Mensajes de WhatsApp', volverMas),
+    el('p', {}, 'Valen para todo el negocio. Los envía la administradora después de un pago de turno o un vale.'),
+    caja('pago_turno'), caja('vale'));
 }
