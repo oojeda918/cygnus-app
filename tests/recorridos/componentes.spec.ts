@@ -2,7 +2,7 @@
 import { expect, test } from '@playwright/test';
 
 test.beforeEach(async ({ page }) => {
-  await page.goto('/muestrario.html');
+  await page.goto('muestrario.html');
 });
 
 test('el monto se escribe con teclado numérico y se ve $4.000', async ({ page }) => {
