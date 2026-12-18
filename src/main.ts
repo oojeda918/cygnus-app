@@ -6,9 +6,10 @@ import { escucharRutas, fijarInicio, ir, pintar, registrar } from './app/rutas';
 import { actual, vigilarInactividad } from './app/sesion';
 import { pantallaCierre, pantallaConteo, pantallaDinero, pantallaEvidencias, pantallaResultado, pantallaRevisar } from './pantallas/cierre';
 import { pantallaCompra } from './pantallas/compra';
+import { pantallaMas, pantallaMensajes, pantallaParametros } from './pantallas/dueno/ajustes';
 import {
-  pantallaBolsillos, pantallaCategorias, pantallaMas, pantallaMensajes, pantallaParametros, pantallaPersonas, pantallaProductos, pantallaProveedores,
-} from './pantallas/dueno/ajustes';
+  pantallaBolsillos, pantallaCategorias, pantallaClientes, pantallaOrigenes, pantallaPersonas, pantallaProductos, pantallaProveedores,
+} from './pantallas/dueno/fichas';
 import { pantallaCierresDueno } from './pantallas/dueno/cierres';
 import { pantallaCuentas } from './pantallas/dueno/cuentas';
 import { pantallaInicioDueno } from './pantallas/dueno/inicio';
@@ -49,6 +50,8 @@ registrar('config-productos', pantallaProductos, 'mas');
 registrar('config-categorias', pantallaCategorias, 'mas');
 registrar('config-bolsillos', pantallaBolsillos, 'mas');
 registrar('config-proveedores', pantallaProveedores, 'mas');
+registrar('config-clientes', pantallaClientes, 'mas');
+registrar('config-origenes', pantallaOrigenes, 'mas');
 registrar('config-parametros', pantallaParametros, 'mas');
 registrar('config-mensajes', pantallaMensajes, 'mas');
 

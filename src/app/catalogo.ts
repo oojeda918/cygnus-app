@@ -9,8 +9,9 @@ export interface Bolsillo { id: string; sede_id: string | null; nombre: string; 
 export interface GrupoSalida { id: string; nombre: string; orden: number; archivado: boolean }
 export interface CategoriaSalida { id: string; grupo_id: string; nombre: string; rol_sistema: string | null; exige_concepto: boolean; archivada: boolean }
 export interface Persona { id: string; nombre: string; perfil: string; sede_id: string | null; usuario: string | null; valor_turno: number | null; activa: boolean; debe_cambiar_clave: boolean; celular: string | null }
-export interface Proveedor { id: string; nombre: string; celular: string | null; dias_credito: number; activo: boolean }
-export interface Cliente { id: string; nombre: string; celular: string | null; cupo: number | null; activo: boolean }
+export interface Proveedor { id: string; nombre: string; celular: string | null; dias_credito: number; activo: boolean; nit: string | null }
+export interface Cliente { id: string; nombre: string; celular: string | null; cupo: number | null; activo: boolean; plazo_dias: number | null }
+export interface CategoriaIngreso { id: string; nombre: string; orden: number; exige_concepto: boolean; archivada: boolean }
 export interface Presentacion { id: string; producto_id: string; nombre: string; unidades: number; activa: boolean; estado: string }
 export interface Sede { id: string; nombre: string; activa: boolean }
 export interface Parametro { clave: string; sede_id: string | null; valor: unknown }
@@ -18,7 +19,7 @@ export interface Parametro { clave: string; sede_id: string | null; valor: unkno
 export interface Catalogo {
   sedes: Sede[]; productos: Producto[]; categoriasProducto: CategoriaProducto[]; precios: Precio[]; bolsillos: Bolsillo[];
   grupos: GrupoSalida[]; categoriasSalida: CategoriaSalida[]; personas: Persona[]; proveedores: Proveedor[];
-  clientes: Cliente[]; presentaciones: Presentacion[]; parametros: Parametro[];
+  clientes: Cliente[]; presentaciones: Presentacion[]; parametros: Parametro[]; categoriasIngreso: CategoriaIngreso[];
 }
 
 let cat: Catalogo | null = null;
@@ -32,7 +33,7 @@ async function leer<T>(tabla: string, columnas = '*', orden?: string): Promise<T
 }
 
 export async function cargarCatalogo(): Promise<Catalogo> {
-  const [sedes, productos, categoriasProducto, precios, bolsillos, grupos, categoriasSalida, personas, proveedores, clientes, presentaciones, parametros] =
+  const [sedes, productos, categoriasProducto, precios, bolsillos, grupos, categoriasSalida, personas, proveedores, clientes, presentaciones, parametros, categoriasIngreso] =
     await Promise.all([
       leer<Sede>('sedes', 'id,nombre,activa', 'nombre'),
       leer<Producto>('productos', 'id,nombre,categoria_id,activo', 'nombre'),
@@ -42,12 +43,13 @@ export async function cargarCatalogo(): Promise<Catalogo> {
       leer<GrupoSalida>('grupos_salida', 'id,nombre,orden,archivado', 'orden'),
       leer<CategoriaSalida>('categorias_salida', 'id,grupo_id,nombre,rol_sistema,exige_concepto,archivada', 'nombre'),
       leer<Persona>('personas', 'id,nombre,perfil,sede_id,usuario,valor_turno,activa,debe_cambiar_clave,celular', 'nombre'),
-      leer<Proveedor>('proveedores', 'id,nombre,celular,dias_credito,activo', 'nombre'),
-      leer<Cliente>('clientes', 'id,nombre,celular,cupo,activo', 'nombre'),
+      leer<Proveedor>('proveedores', 'id,nombre,celular,dias_credito,activo,nit', 'nombre'),
+      leer<Cliente>('clientes', 'id,nombre,celular,cupo,activo,plazo_dias', 'nombre'),
       leer<Presentacion>('presentaciones', 'id,producto_id,nombre,unidades,activa,estado', 'unidades'),
       leer<Parametro>('parametros', 'clave,sede_id,valor'),
+      leer<CategoriaIngreso>('categorias_ingreso', 'id,nombre,orden,exige_concepto,archivada', 'orden'),
     ]);
-  cat = { sedes, productos, categoriasProducto, precios, bolsillos, grupos, categoriasSalida, personas, proveedores, clientes, presentaciones, parametros };
+  cat = { sedes, productos, categoriasProducto, precios, bolsillos, grupos, categoriasSalida, personas, proveedores, clientes, presentaciones, parametros, categoriasIngreso };
   return cat;
 }
 

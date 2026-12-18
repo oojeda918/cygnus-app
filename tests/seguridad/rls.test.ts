@@ -290,10 +290,12 @@ d('Seguridad base (T007)', { timeout: 180_000 }, () => {
   it('nadie escribe directo en las tablas de operación (C2)', async () => {
     const configuracion = ['sedes', 'parametros', 'bolsillos', 'categorias_producto', 'productos', 'precios_sede',
       'presentaciones', 'grupos_salida', 'categorias_salida', 'motivos_frecuentes', 'proveedores', 'clientes',
-      'tipos_envase', 'producto_envase'];
+      'tipos_envase', 'producto_envase', 'categorias_ingreso'];
+    // Spec 006: clientes y proveedores se crean directo, pero solo se editan con funciones (editar_cliente/editar_proveedor)
+    const soloCrear = ['clientes', 'proveedores'];
     // Solo la configuración (con regla de dueño) admite escribir; nada más, ni para anon
     expect(await conPrivilegio('authenticated', 'INSERT')).toEqual([...configuracion].sort());
-    expect(await conPrivilegio('authenticated', 'UPDATE')).toEqual([...configuracion].sort());
+    expect(await conPrivilegio('authenticated', 'UPDATE')).toEqual(configuracion.filter((t) => !soloCrear.includes(t)).sort());
     expect(await conPrivilegio('anon', 'INSERT')).toEqual([]);
     expect(await conPrivilegio('anon', 'UPDATE')).toEqual([]);
     for (const quien of ['duenoA', 'adminA1'] as const) {

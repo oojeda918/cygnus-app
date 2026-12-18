@@ -322,3 +322,43 @@ export function avisoUnico(contenedor: HTMLElement, texto: string, tipo: 'ok' | 
   if (tipo === 'ok' && !/contraseña/i.test(texto)) setTimeout(() => nodo.remove(), 5000);
   return nodo;
 }
+
+/** Fila corta de una lista de configuración (spec 006 E13). */
+export interface FilaFicha { id: string; titulo: string; detalle?: string; apagado?: boolean; grupo?: string }
+
+/**
+ * Lista de configuración: fila corta y, al tocarla, su ficha para editar (una abierta a la vez).
+ * `ficha` se construye al abrir. Con `buscar` aparece un filtro arriba.
+ */
+export function listaConFicha<T>(items: T[], op: { fila: (x: T) => FilaFicha; ficha: (x: T) => HTMLElement; buscar?: string; vacio?: string }): HTMLElement {
+  const filtro = op.buscar ? el('input', { clase: 'texto', atributos: { type: 'search', placeholder: op.buscar, 'aria-label': op.buscar } }) : null;
+  const lista = el('div', { clase: 'lista-fichas' });
+  let abierta: { boton: HTMLElement; caja: HTMLElement } | null = null;
+  const pintar = () => {
+    const q = normalizar(filtro?.value.trim() ?? '');
+    const nodos: HTMLElement[] = [];
+    let grupo: string | undefined;
+    for (const x of items) {
+      const f = op.fila(x);
+      if (q && !normalizar(`${f.titulo} ${f.detalle ?? ''}`).includes(q)) continue;
+      if (f.grupo !== undefined && f.grupo !== grupo) { grupo = f.grupo; nodos.push(el('h3', { clase: 'grupo-fichas' }, f.grupo)); }
+      const caja = el('div', { clase: 'ficha', atributos: { hidden: '' } });
+      const b = el('button', { clase: `fila-ficha ${f.apagado ? 'apagado' : ''}`, atributos: { type: 'button', 'aria-expanded': 'false', 'data-id': f.id } },
+        el('span', { clase: 'textos' }, el('strong', {}, f.titulo), f.detalle ? el('small', {}, f.detalle) : null), el('span', { clase: 'flecha', atributos: { 'aria-hidden': 'true' } }, '›'));
+      b.addEventListener('click', () => {
+        const yaAbierta = abierta?.boton === b;
+        if (abierta) { abierta.caja.hidden = true; abierta.caja.replaceChildren(); abierta.boton.setAttribute('aria-expanded', 'false'); abierta = null; }
+        if (yaAbierta) return;
+        caja.replaceChildren(op.ficha(x));
+        caja.hidden = false;
+        b.setAttribute('aria-expanded', 'true');
+        abierta = { boton: b, caja };
+      });
+      nodos.push(el('div', { clase: 'item-ficha' }, b, caja));
+    }
+    lista.replaceChildren(...(nodos.length ? nodos : [vacio(op.vacio ?? 'No hay nada todavía.')]));
+  };
+  filtro?.addEventListener('input', pintar);
+  pintar();
+  return el('section', { clase: 'tarjeta' }, filtro, lista);
+}

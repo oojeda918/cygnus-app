@@ -36,7 +36,7 @@ export function pantallaCompra(cont: HTMLElement, params: URLSearchParams): void
     crear: async (nombre) => {
       const nuevo = uuid();
       await enviar('crear_proveedor', { p_id: nuevo, p_nombre: nombre, p_celular: null, p_dias_credito: 0 }, 'Proveedor nuevo');
-      c.proveedores.push({ id: nuevo, nombre, celular: null, dias_credito: 0, activo: true });
+      c.proveedores.push({ id: nuevo, nombre, celular: null, dias_credito: 0, activo: true, nit: null });
       return { valor: nuevo, texto: nombre, detalle: 'Nuevo · de contado' };
     },
   });

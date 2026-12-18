@@ -1,7 +1,7 @@
 // Rondas 18-19 · Textos de los recibos por WhatsApp. El dueño los edita en Ajustes; aquí solo el texto original de respaldo.
 import { parametro } from './catalogo';
 
-export type TipoRecibo = 'pago_turno' | 'vale';
+export type TipoRecibo = 'pago_turno' | 'vale' | 'fiado' | 'cobro_fiado';
 
 export const ESPACIOS: [string, string][] = [
   ['{nombre}', 'primer nombre de quien recibe'],
@@ -10,6 +10,7 @@ export const ESPACIOS: [string, string][] = [
   ['{sede}', 'sede'],
   ['{medio}', 'Efectivo, Nequi…'],
   ['{dueno}', '"al dueño" o "a Oscar"'],
+  ['{detalle}', 'lo que llevó (solo fiado)'],
 ];
 
 export const MENSAJES: Record<TipoRecibo, { clave: string; titulo: string; original: string }> = {
@@ -20,6 +21,14 @@ export const MENSAJES: Record<TipoRecibo, { clave: string; titulo: string; origi
   vale: {
     clave: 'mensaje_recibo_vale', titulo: 'Recibo de vale (adelanto)',
     original: 'Hola {nombre}, te dimos un adelanto (vale) de {valor} el {fecha} en {sede} ({medio}). Se descuenta de tu pago. Si algo no está bien, avísale {dueno}.',
+  },
+  fiado: {
+    clave: 'mensaje_recibo_fiado', titulo: 'Recibo de fiado (al cliente)',
+    original: 'Hola {nombre}, quedó registrado tu fiado de {valor} del {fecha} en {sede}: {detalle}. Si algo no está bien, avísale {dueno}.',
+  },
+  cobro_fiado: {
+    clave: 'mensaje_cobro_fiado', titulo: 'Recordar un fiado pendiente (cobro)',
+    original: 'Hola {nombre}, te recordamos que tienes un fiado pendiente de {valor} en {sede}. Cuando puedas, pásate a pagarlo. Gracias.',
   },
 };
 
