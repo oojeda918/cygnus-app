@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# T058 · Carga inicial de un negocio desde un CSV privado (categoria,producto,precio,cantidad).
+# T058 · Carga inicial de un negocio desde un CSV privado (categoria,producto,precio,cantidad[,paquetes]).
+# paquetes (opcional): unidades separadas por espacio, ej. "6 24" → botones +6 y +24 en compras.
 # Los datos reales NUNCA van al repositorio: el CSV vive en ~/.config/cygnus/.
 # Uso: scripts/cargar-negocio.sh pruebas|monbo CSV CODIGO "NOMBRE NEGOCIO" "SEDE" BASE "NOMBRE DUEÑO" "NOMBRE ADMIN" USUARIO_ADMIN
 # Crea: negocio, sede, parámetros, bolsillos, categorías, productos y precios, existencias iniciales
@@ -32,7 +33,8 @@ q = lambda s: "'" + str(s).replace("'", "''") + "'"
 filas = list(csv.DictReader(open(arch, encoding='utf-8')))
 assert filas and {'categoria', 'producto', 'precio', 'cantidad'} <= set(filas[0]), 'CSV: categoria,producto,precio,cantidad'
 cats = list(dict.fromkeys(f['categoria'] for f in filas))
-prods = ",\n      ".join(f"({q(f['categoria'])}, {cats.index(f['categoria'])+1}, {q(f['producto'].strip())}, {int(f['precio'])}, {int(f['cantidad'])})" for f in filas)
+paq = lambda f: 'array[' + ','.join(str(int(x)) for x in (f.get('paquetes') or '').split()) + ']::int[]'
+prods = ",\n      ".join(f"({q(f['categoria'])}, {cats.index(f['categoria'])+1}, {q(f['producto'].strip())}, {int(f['precio'])}, {int(f['cantidad'])}, {paq(f)})" for f in filas)
 print(f"""
 do $$
 declare neg uuid; s uuid; g uuid; cat uuid; prod uuid; aj uuid := gen_random_uuid(); yo uuid; r record;
@@ -60,7 +62,7 @@ begin
     values (aj, neg, s, 'dueno', 'Inventario inicial (carga desde la planilla)', yo);
   for r in select * from (values
       {prods}
-    ) as x(categoria, orden_cat, nombre, precio, cantidad)
+    ) as x(categoria, orden_cat, nombre, precio, cantidad, paquetes)
   loop
     select id into cat from public.categorias_producto where negocio_id = neg and nombre = r.categoria;
     if cat is null then
@@ -68,6 +70,9 @@ begin
     end if;
     insert into public.productos (negocio_id, categoria_id, nombre) values (neg, cat, r.nombre) returning id into prod;
     insert into public.precios_sede (negocio_id, producto_id, sede_id, precio) values (neg, prod, s, r.precio);
+    insert into public.presentaciones (negocio_id, producto_id, nombre, unidades)
+      select neg, prod, case when u = 30 then 'Canasta' when u = 6 then 'Six-pack' else 'Paquete x' || u end, u
+      from unnest(r.paquetes) u where u > 1;
     if r.cantidad <> 0 then
       insert into public.ajuste_lineas (negocio_id, ajuste_id, tipo, producto_id, registrado, real, diferencia_unidades, diferencia_pesos)
       values (neg, aj, 'producto', prod, 0, r.cantidad, r.cantidad, r.cantidad * r.precio);
