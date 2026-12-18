@@ -5,7 +5,7 @@ import { campoFirma } from '../app/firma';
 import { textoRecibo, type TipoRecibo } from '../app/recibos';
 import { fotos } from '../app/fotos';
 import {
-  areaTexto, aviso, boton, botonConAviso, campo, campoMonto, el, interruptor, mosaicos, pesos, selector, tarjeta, titulo, uuid,
+  areaTexto, aviso, boton, botonConAviso, botonesRadio, campo, campoMonto, el, interruptor, mosaicos, pesos, selector, tarjeta, titulo, uuid,
   type CampoMonto, type Opcion,
 } from '../app/kit';
 import { avisarGuardado, ir } from '../app/rutas';
@@ -176,14 +176,16 @@ export function pantallaPagoTurno(cont: HTMLElement, params: URLSearchParams): v
 
 /** Después de guardar (o desde "sin recibo"): recibo por WhatsApp para quien recibió la plata. */
 export function pantallaRecibo(cont: HTMLElement, d: { tipo: TipoRecibo; movimiento: string; enviado: boolean;
-  persona: { id: string; nombre: string; celular: string | null }; valor: number; medios: string; fecha?: string }): void {
+  persona: { id: string; nombre: string; celular: string | null }; valor: number; medios: string; fecha?: string;
+  /** Fiado: quien recibe es un cliente (su celular se guarda en Clientes) y el detalle es lo que llevó. */
+  cliente?: boolean; detalle?: string }): void {
   const c = catalogo();
   const nd = c.personas.find((x) => x.perfil === 'dueno')?.nombre.split(' ')[0];
   const primer = d.persona.nombre.split(' ')[0] ?? d.persona.nombre;
   const texto = textoRecibo(d.tipo, {
     nombre: primer, valor: pesos(d.valor), sede: nombreSede(sedeActiva()), medio: d.medios || 'Efectivo',
     fecha: new Date(d.fecha ?? Date.now()).toLocaleDateString('es-CO', { day: 'numeric', month: 'long' }),
-    dueno: nd ? `a ${nd}` : 'al dueño',
+    dueno: nd ? `a ${nd}` : 'al dueño', detalle: d.detalle ?? '',
   });
   const celular = campo(`Celular de ${primer}`, { modo: 'tel', valor: d.persona.celular ?? '' });
   const listo = el('div', { atributos: { hidden: '' } }, aviso('Si ya enviaste el mensaje en WhatsApp, vuelve al turno.', 'ok'));
@@ -200,15 +202,20 @@ export function pantallaRecibo(cont: HTMLElement, d: { tipo: TipoRecibo; movimie
     if (limpio.length < 7) { e.preventDefault(); error.textContent = 'Escribe el celular de la persona.'; error.hidden = false; return; }
     if (limpio !== (d.persona.celular ?? '').replace(/\D/g, '')) {
       d.persona.celular = limpio;
-      void consultar('guardar_celular', { p_persona: d.persona.id, p_celular: limpio }).catch(() => undefined);
+      void (d.cliente
+        ? consultar('guardar_celular_cliente', { p_cliente: d.persona.id, p_celular: limpio })
+        : consultar('guardar_celular', { p_persona: d.persona.id, p_celular: limpio })).catch(() => undefined);
     }
     if (d.enviado) void consultar('marcar_recibo', { p_movimiento: d.movimiento }).catch(() => undefined);
     listo.hidden = false;
   });
-  const queFue = d.tipo === 'vale' ? 'Vale' : 'Pago de turno';
+  const queFue = d.tipo === 'vale' ? 'Vale' : d.tipo === 'fiado' ? 'Fiado' : 'Pago de turno';
+  const pendiente = (d.tipo === 'vale' || d.tipo === 'fiado') && !d.fecha;
   cont.replaceChildren(titulo(d.fecha ? `Recibo del ${queFue.toLowerCase()}` : `${queFue} guardado`, volverTurno),
-    aviso(`${queFue} de ${pesos(d.valor)} para ${d.persona.nombre}.${d.tipo === 'vale' && !d.fecha ? ' Queda pendiente de aprobación del dueño.' : ''}`, 'ok'),
-    tarjeta(el('h2', {}, 'Recibo por WhatsApp'), el('p', { clase: 'ayuda' }, 'Así la persona confirma que recibió la plata. El dueño ve si se envió.'),
+    aviso(`${queFue} de ${pesos(d.valor)} para ${d.persona.nombre}.${pendiente ? ' Queda pendiente de aprobación del dueño.' : ''}`, 'ok'),
+    tarjeta(el('h2', {}, 'Recibo por WhatsApp'), el('p', { clase: 'ayuda' }, d.cliente
+      ? 'Así el cliente sabe exactamente lo que quedó debiendo. El dueño ve si se envió.'
+      : 'Así la persona confirma que recibió la plata. El dueño ve si se envió.'),
       el('p', { clase: 'vista-mensaje' }, texto), celular.raiz, error, abrir, listo),
     boton('Volver al turno', volverTurno, 'boton secundario'));
 }
@@ -241,26 +248,33 @@ export function pantallaIncentivo(cont: HTMLElement, params: URLSearchParams): v
   cont.replaceChildren(titulo('Incentivo', volverTurno), tarjeta(persona.raiz, concepto.raiz, valor.raiz), tarjeta(pagos.raiz), tarjeta(foto.raiz), guardar.raiz);
 }
 
-// ── Ingreso de plata (H6): ¿va a la base? ──
+// ── Ingreso de plata (H6): ¿va a la base? Origen con botones que configura el dueño (006 FR-003) ──
 export function pantallaIngreso(cont: HTMLElement, params: URLSearchParams): void {
   const turno = params.get('turno')!;
+  const origenes = catalogo().categoriasIngreso.filter((x) => !x.archivada).sort((a, b) => a.orden - b.orden);
   let vaABase = true;
   const pagos = pagosMixtos('¿A qué bolsillo entró?');
   pagos.raiz.hidden = true;
   const valor = campoMonto({ etiqueta: 'Valor', alCambiar: (v) => pagos.fijarTotal(v) });
-  const concepto = areaTexto('¿De dónde viene?', 'Ej.: el dueño trajo sencillo');
+  const concepto = areaTexto('Nota (opcional)', 'Ej.: sencillo en billetes de $2.000');
+  const pintarNota = (exige: boolean) => { concepto.raiz.querySelector('label')!.textContent = exige ? 'Nota (obligatoria para este origen)' : 'Nota (opcional)'; };
+  const origen = botonesRadio('¿De dónde viene la plata?', origenes.map((o) => ({ valor: o.id, texto: o.nombre })),
+    (o) => pintarNota(!!origenes.find((x) => x.id === o.valor)?.exige_concepto));
   const base = interruptor('Va a la base', true, (v) => { vaABase = v; pagos.raiz.hidden = v; });
   const foto = fotos('Foto (opcional)');
   const id = uuid();
   const guardar = botonConAviso('Guardar ingreso', async () => {
     if (!valor.valor()) throw new Error('VALOR_INVALIDO');
-    if (!concepto.valor()) throw new Error('FALTA_CONCEPTO');
-    const r = await enviar('registrar_movimiento', { p: { id, turno, tipo: 'entrada_base', valor: valor.valor(), concepto: concepto.valor(),
+    const o = origenes.find((x) => x.id === origen.elegido()?.valor);
+    if (origenes.length && !o) throw new Error('FALTA_ORIGEN');
+    if ((!o || o.exige_concepto) && !concepto.valor()) throw new Error('FALTA_CONCEPTO');
+    const r = await enviar('registrar_movimiento', { p: { id, turno, tipo: 'entrada_base', valor: valor.valor(), origen: o?.id, concepto: concepto.valor(),
       va_a_base: vaABase, pagos: vaABase ? [] : pagos.pagos(), fotos: foto.rutas() } }, `Ingreso de plata ${pesos(valor.valor())}`);
     avisarGuardado(r.estado, `Ingreso de ${pesos(valor.valor())} guardado.`, id);
     volverTurno();
   });
+  if (!origenes.length) pintarNota(true);
   cont.replaceChildren(titulo('Ingreso de plata', volverTurno),
     el('p', {}, 'Plata que entra a la caja y no es venta.'),
-    tarjeta(valor.raiz, concepto.raiz, base.raiz), tarjeta(pagos.raiz), tarjeta(foto.raiz), guardar.raiz);
+    tarjeta(valor.raiz, origenes.length ? origen.raiz : el('span'), concepto.raiz, base.raiz), tarjeta(pagos.raiz), tarjeta(foto.raiz), guardar.raiz);
 }

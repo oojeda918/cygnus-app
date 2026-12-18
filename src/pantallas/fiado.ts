@@ -1,15 +1,15 @@
-// Fiado como una venta (ronda 11): productos y cantidades; el valor sale de los precios del turno (F4).
-// Cliente de la lista o nuevo (F5); WhatsApp al terminar (F6); pendiente de aprobación del dueño.
+// Fiado como una venta (ronda 11) con la mecánica de la compra (spec 006 FR-001): categoría → producto →
+// cantidad (+1, +6…) → "Agregar a la cuenta" → lista plana con ✕; la pantalla no salta.
+// El valor sale de los precios del turno (F4). Al guardar SIEMPRE se ofrece el recibo por WhatsApp al cliente.
 import { catalogo, productosSede } from '../app/catalogo';
 import { enviar } from '../app/envio';
-import {
-  aviso, boton, botonConAviso, campo, campoBuscable, campoMonto, el, pesos, tarjeta, titulo, uuid,
-} from '../app/kit';
+import { botonConAviso, campo, campoBuscable, campoMonto, el, pesos, tarjeta, titulo, uuid } from '../app/kit';
 import { ir } from '../app/rutas';
 import { conexion } from '../datos/cliente';
 import { leerCantidad } from '../ui/planilla';
+import { pantallaRecibo } from './movimientos';
 
-interface LineaFiado { producto?: string; concepto?: string; nombre: string; cantidad: number; precio: number }
+interface LineaFiado { clave: string; producto?: string; concepto?: string; nombre: string; cantidad: number; precio: number }
 
 export async function pantallaFiado(cont: HTMLElement, params: URLSearchParams): Promise<void> {
   const turno = params.get('turno')!;
@@ -21,89 +21,156 @@ export async function pantallaFiado(cont: HTMLElement, params: URLSearchParams):
   const lineas: LineaFiado[] = [];
   const id = uuid();
 
-  let clienteNuevo: { id: string; nombre: string; celular: string } | null = null;
+  // ── Cliente ──
   const cliente = campoBuscable('Cliente', c.clientes.filter((x) => x.activo).map((x) => ({ valor: x.id, texto: x.nombre, detalle: x.celular ?? undefined })), {
     textoVacio: 'Escribe el nombre del cliente',
     textoCrear: 'Cliente nuevo',
     crear: async (nombre) => {
-      clienteNuevo = { id: uuid(), nombre, celular: '' };
-      await enviar('crear_cliente', { p_id: clienteNuevo.id, p_nombre: nombre, p_celular: null }, 'Cliente nuevo');
-      c.clientes.push({ id: clienteNuevo.id, nombre, celular: null, cupo: null, activo: true, plazo_dias: null });
-      celular.raiz.hidden = false;
-      return { valor: clienteNuevo.id, texto: nombre, detalle: 'Nuevo' };
+      const nuevo = uuid();
+      await enviar('crear_cliente', { p_id: nuevo, p_nombre: nombre, p_celular: null }, 'Cliente nuevo');
+      c.clientes.push({ id: nuevo, nombre, celular: null, cupo: null, activo: true, plazo_dias: null });
+      return { valor: nuevo, texto: nombre, detalle: 'Nuevo' };
     },
-    alElegir: (o) => { if (o.valor !== clienteNuevo?.id) celular.raiz.hidden = true; },
   });
-  const celular = campo('Celular del cliente nuevo (para WhatsApp, opcional)', { modo: 'tel' });
-  celular.raiz.hidden = true;
 
-  const cuenta = el('div', { clase: 'cuenta-fiado' });
-  const total = el('strong', { clase: 'num' });
-  const pintarCuenta = () => {
-    cuenta.replaceChildren(...lineas.map((l, i) => {
-      const cant = el('input', { clase: 'cantidad', atributos: { type: 'text', inputmode: 'numeric', 'aria-label': `Cantidad de ${l.nombre}` } });
-      cant.value = String(l.cantidad);
-      cant.addEventListener('change', () => {
-        const n = leerCantidad(cant.value) ?? 0;
-        if (n === 0) lineas.splice(i, 1); else l.cantidad = n;
-        pintarCuenta();
-      });
-      return el('div', { clase: 'linea-conteo' }, el('span', {}, l.nombre, el('small', {}, `${pesos(l.precio)} c/u · ${pesos(l.precio * l.cantidad)}`)), cant);
-    }));
-    total.textContent = pesos(lineas.reduce((s, l) => s + l.precio * l.cantidad, 0));
+  // ── Captura de un producto ──
+  let filtro = '';
+  const chipsCat = el('div', { clase: 'chips desliza' });
+  const select = el('select', { clase: 'texto', atributos: { id: 'fiado-producto', 'aria-label': 'Producto' } });
+  const pintarSelect = () => {
+    const visibles = productos.filter((p) => !filtro || p.categoria === filtro);
+    const grupos = [...new Set(visibles.map((p) => p.categoria))];
+    select.replaceChildren(el('option', { atributos: { value: '' } }, 'Elige el producto…'),
+      ...grupos.map((g) => {
+        const og = el('optgroup', { atributos: { label: g } });
+        og.append(...visibles.filter((p) => p.categoria === g).map((p) => el('option', { atributos: { value: p.id } }, `${p.nombre} · ${pesos(precios.get(p.id)!)}`)));
+        return og;
+      }),
+      el('option', { atributos: { value: '__otro' } }, '+ Otro (no está en la lista)'));
   };
-  const sumar = (p: { id: string; nombre: string }) => {
-    const l = lineas.find((x) => x.producto === p.id);
-    if (l) l.cantidad += 1;
-    else lineas.push({ producto: p.id, nombre: p.nombre, cantidad: 1, precio: precios.get(p.id)! });
-    pintarCuenta();
+  const pintarChips = () => {
+    const cats = [...new Set(productos.map((p) => p.categoria))];
+    chipsCat.replaceChildren(...['', ...cats].map((ct) => el('button', { clase: `chip ${filtro === ct ? 'activo' : ''}`, atributos: { type: 'button' },
+      al: { click: () => { filtro = ct; pintarChips(); pintarSelect(); } } }, ct || 'Todos')));
   };
-
-  const buscador = el('input', { clase: 'texto', atributos: { type: 'search', placeholder: 'Buscar producto…', 'aria-label': 'Buscar producto' } });
-  const teclas = el('div', { clase: 'teclas-productos' });
-  const pintarTeclas = () => {
-    const q = buscador.value.trim().toLowerCase();
-    teclas.replaceChildren(...productos.filter((p) => !q || p.nombre.toLowerCase().includes(q)).slice(0, 24).map((p) =>
-      el('button', { clase: 'tecla-producto', atributos: { type: 'button' }, al: { click: () => sumar(p) } }, p.nombre, el('small', {}, pesos(precios.get(p.id)!)))));
-  };
-  buscador.addEventListener('input', pintarTeclas);
-  pintarTeclas();
-
-  // Línea "Otro" (D3)
+  const cantidad = el('input', { clase: 'texto grande-num', atributos: { id: 'fiado-cantidad', type: 'text', inputmode: 'numeric', placeholder: '0' } });
+  const unidades = () => leerCantidad(cantidad.value) ?? 0;
+  const previa = el('p', { clase: 'ayuda' });
+  const tituloCaptura = el('h3', { clase: 'titulo-captura' });
+  const paquetes = el('div', { clase: 'paquetes' });
   const otroConcepto = campo('¿Qué es?');
-  const otroPrecio = campoMonto({ etiqueta: 'Precio' });
-  const otro = el('details', { clase: 'discreto' }, el('summary', {}, '+ Otro (no está en la lista)'), otroConcepto.raiz, otroPrecio.raiz,
-    boton('Agregar', () => {
-      if (!otroConcepto.valor() || !otroPrecio.valor()) return;
-      lineas.push({ concepto: otroConcepto.valor(), nombre: otroConcepto.valor(), cantidad: 1, precio: otroPrecio.valor()! });
-      otroConcepto.input.value = '';
-      otroPrecio.fijar(null);
-      pintarCuenta();
-    }, 'boton secundario'));
+  const otroPrecio = campoMonto({ etiqueta: 'Precio de cada uno', alCambiar: () => vistaPrevia() });
+  const zonaOtro = el('div', { atributos: { hidden: '' } }, otroConcepto.raiz, otroPrecio.raiz);
+  const precioActual = () => (select.value === '__otro' ? otroPrecio.valor() ?? 0 : precios.get(select.value) ?? 0);
+  function vistaPrevia() {
+    const u = unidades();
+    previa.textContent = u > 0 && precioActual() > 0 ? `${u} × ${pesos(precioActual())} = ${pesos(u * precioActual())}` : `${pesos(precioActual())} c/u`;
+  }
+  const sumar = (n: number) => { cantidad.value = String(Math.max(0, unidades() + n)); vistaPrevia(); };
+  paquetes.replaceChildren(...[-1, 1, 2, 6].map((n) => el('button', { clase: 'paquete-btn', atributos: { type: 'button', 'aria-label': n < 0 ? 'Quitar 1' : `Sumar ${n}` },
+    al: { click: () => sumar(n) } }, n < 0 ? '−1' : `+${n}`, el('small', {}, n === 6 ? 'Six-pack' : n < 0 ? 'Quitar' : 'Unidad'))));
+  cantidad.addEventListener('input', () => { const u = leerCantidad(cantidad.value); cantidad.value = u === null ? '' : String(u); vistaPrevia(); });
+  cantidad.addEventListener('focus', () => cantidad.select());
+  const captura = el('div', { clase: 'captura', atributos: { hidden: '' } });
+  select.addEventListener('change', () => {
+    if (!select.value) { captura.hidden = true; return; }
+    const otro = select.value === '__otro';
+    zonaOtro.hidden = !otro;
+    tituloCaptura.textContent = otro ? 'Otro producto' : productos.find((p) => p.id === select.value)?.nombre ?? '';
+    cantidad.value = '1';
+    captura.hidden = false;
+    vistaPrevia();
+  });
+  const avisoLinea = el('p', { clase: 'aviso-error', atributos: { role: 'alert', hidden: '' } });
+  const confirmacion = el('p', { clase: 'nota nota-ok confirmacion', atributos: { role: 'status', hidden: '' } });
+  let recien: string | null = null;
+  let temporizador = 0;
+  const agregar = el('button', { clase: 'boton', atributos: { type: 'button' } }, '➕ Agregar a la cuenta');
+  agregar.addEventListener('click', () => {
+    avisoLinea.hidden = true;
+    const u = unidades();
+    const otro = select.value === '__otro';
+    const fallo = (t: string) => { avisoLinea.textContent = t; avisoLinea.hidden = false; };
+    if (!select.value) return fallo('Elige el producto.');
+    if (u <= 0) return fallo('Escribe cuántos se lleva (o usa +1).');
+    if (otro && !otroConcepto.valor()) return fallo('Escribe qué es.');
+    if (otro && !otroPrecio.valor()) return fallo('Escribe el precio.');
+    const clave = otro ? `otro:${otroConcepto.valor().toLowerCase()}:${otroPrecio.valor()}` : select.value;
+    const nombre = otro ? otroConcepto.valor() : productos.find((p) => p.id === select.value)?.nombre ?? '';
+    const ya = lineas.find((l) => l.clave === clave);
+    if (ya) ya.cantidad += u;
+    else lineas.push(otro ? { clave, concepto: nombre, nombre, cantidad: u, precio: otroPrecio.valor()! } : { clave, producto: select.value, nombre, cantidad: u, precio: precios.get(select.value)! });
+    recien = clave;
+    confirmacion.textContent = ya ? `✓ Se sumaron ${u} a ${nombre} (ahora ${ya.cantidad})` : `✓ ${u} ${nombre} agregado a la cuenta`;
+    confirmacion.hidden = false;
+    clearTimeout(temporizador);
+    temporizador = window.setTimeout(() => { confirmacion.hidden = true; recien = null; pintarCuenta(); }, 4000);
+    navigator.vibrate?.(30);
+    select.value = '';
+    cantidad.value = '';
+    otroConcepto.input.value = '';
+    otroPrecio.fijar(null);
+    captura.hidden = true;
+    pintarCuenta();
+    // Igual que la compra (ronda 17): el selector queda a media altura, con la cuenta visible arriba.
+    const r = select.getBoundingClientRect();
+    window.scrollBy(0, r.top + r.height / 2 - window.innerHeight * 0.55);
+  });
+  captura.append(tituloCaptura, zonaOtro, paquetes,
+    el('div', { clase: 'campo' }, el('label', { atributos: { for: 'fiado-cantidad' } }, 'Cantidad'), cantidad), previa, avisoLinea, agregar);
+
+  // ── Cuenta: lista plana con ✕; tocar una fila la vuelve a editar ──
+  const cuenta = el('div', { clase: 'ticket' });
+  const cab = el('p', { clase: 'etiqueta' });
+  const total = el('strong', { clase: 'num' });
+  const suma = () => lineas.reduce((s, l) => s + l.precio * l.cantidad, 0);
+  function pintarCuenta() {
+    cab.textContent = lineas.length ? `Cuenta · ${lineas.length} producto${lineas.length > 1 ? 's' : ''}` : 'La cuenta está vacía: agrega lo que se lleva.';
+    cuenta.replaceChildren(...lineas.map((l) => {
+      const quitar = el('button', { clase: 'quitar', atributos: { type: 'button', 'aria-label': `Quitar ${l.nombre}` } }, '✕');
+      quitar.addEventListener('click', (e) => { e.stopPropagation(); lineas.splice(lineas.indexOf(l), 1); pintarCuenta(); });
+      const fila = el('div', { clase: `fila-ticket ${recien === l.clave ? 'recien' : ''}`, atributos: { role: 'button', tabindex: '0', 'aria-label': `Editar ${l.nombre}` } },
+        el('span', { clase: 'info' }, el('strong', {}, l.nombre), el('small', {}, `${l.cantidad} × ${pesos(l.precio)}`)),
+        el('span', { clase: 'num' }, pesos(l.precio * l.cantidad)), quitar);
+      fila.addEventListener('click', () => {
+        lineas.splice(lineas.indexOf(l), 1);
+        filtro = '';
+        pintarChips();
+        pintarSelect();
+        if (l.producto) select.value = l.producto;
+        else { select.value = '__otro'; otroConcepto.input.value = l.concepto ?? ''; otroPrecio.fijar(l.precio); }
+        select.dispatchEvent(new Event('change'));
+        cantidad.value = String(l.cantidad);
+        vistaPrevia();
+        pintarCuenta();
+        select.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      });
+      return fila;
+    }));
+    total.textContent = pesos(suma());
+  }
 
   const guardar = botonConAviso('Guardar fiado', async () => {
     const cli = cliente.valor();
     if (!cli) throw new Error('FALTA_CLIENTE');
     if (!lineas.length) throw new Error('SIN_LINEAS');
+    if (!captura.hidden && select.value) throw new Error('Tienes un producto a medio cargar: agrégalo a la cuenta o bórralo.');
     const r = await enviar<{ valor: number }>('registrar_fiado', { p: { id, turno, cliente: cli,
       lineas: lineas.map((l) => l.producto ? { producto: l.producto, cantidad: l.cantidad } : { concepto: l.concepto, cantidad: l.cantidad, precio: l.precio }) } },
-      `Fiado ${total.textContent}`);
-    const cel = (cli === clienteNuevo?.id ? celular.valor() : null) || c.clientes.find((x) => x.id === cli)?.celular;
-    const nombre = c.clientes.find((x) => x.id === cli)?.nombre ?? '';
-    const valor = r.estado === 'enviado' ? r.datos.valor : lineas.reduce((s, l) => s + l.precio * l.cantidad, 0);
-    const detalle = lineas.map((l) => `${l.cantidad} ${l.nombre}`).join(', ');
-    const texto = `Hola ${nombre}, quedó anotado un fiado por ${pesos(valor)} (${detalle}). Gracias.`;
-    const numero = (cel ?? '').replace(/\D/g, '');
-    cont.replaceChildren(titulo('Fiado guardado', volver),
-      aviso(`Fiado de ${pesos(valor)} para ${nombre}. Queda pendiente de aprobación del dueño.`, 'ok'),
-      numero ? el('a', { clase: 'boton whatsapp', atributos: { href: `https://wa.me/${numero.length === 10 ? `57${numero}` : numero}?text=${encodeURIComponent(texto)}`, target: '_blank', rel: 'noopener' } }, 'Enviar por WhatsApp') : el('span'),
-      boton('Volver al turno', volver, 'boton secundario'));
+      `Fiado ${pesos(suma())}`);
+    const cl = c.clientes.find((x) => x.id === cli)!;
+    pantallaRecibo(cont, { tipo: 'fiado', cliente: true, movimiento: id, enviado: r.estado === 'enviado',
+      persona: { id: cl.id, nombre: cl.nombre, celular: cl.celular }, valor: r.estado === 'enviado' ? r.datos.valor : suma(), medios: '',
+      detalle: lineas.map((l) => `${l.cantidad} ${l.nombre}`).join(', ') });
   });
 
+  pintarChips();
+  pintarSelect();
   pintarCuenta();
   cont.replaceChildren(titulo('Fiado', volver),
-    tarjeta(cliente.raiz, celular.raiz),
-    tarjeta(el('h2', {}, 'Toca lo que se lleva'), buscador, teclas, otro),
-    tarjeta(el('h2', {}, 'Cuenta'), cuenta, el('div', { clase: 'fila total' }, el('span', {}, 'Total'), total)),
-    guardar.raiz);
+    tarjeta(cliente.raiz),
+    tarjeta(el('h2', {}, 'Lo que se lleva'), cab, cuenta, el('div', { clase: 'fila total' }, el('span', {}, 'Total'), total),
+      el('div', { clase: 'zona-agregar' }, confirmacion, el('p', { clase: 'etiqueta' }, 'Agregar producto'), chipsCat, select, captura)),
+    guardar.raiz,
+    el('div', { clase: 'espacio-pulgar', atributos: { 'aria-hidden': 'true' } }));
 }

@@ -1,15 +1,15 @@
 // Spec 001 (apertura) y 002 (Mi turno). Bloques D y E.
-import { catalogo, elegirSede, nombreSede, productosSede, sedeActiva } from '../app/catalogo';
+import { catalogo, elegirSede, nombreSede, sedeActiva } from '../app/catalogo';
 import { consultar, enviar, fallidosMios, descartarFallido, pendientesMios } from '../app/envio';
+import { capturaDiferencias } from '../app/diferencias';
 import { mensajeError } from '../app/errores';
 import { pantallaRecibo } from './movimientos';
-import { fotos } from '../app/fotos';
+import { fotos, verFoto } from '../app/fotos';
 import {
   areaTexto, aviso, boton, botonConAviso, campoMonto, cargando, el, fecha, fila, hora, pesos, tarjeta, titulo, uuid, vacio,
 } from '../app/kit';
 import { avisarGuardado, ir } from '../app/rutas';
 import { exigirYo } from '../app/sesion';
-import { leerCantidad } from '../ui/planilla';
 import { conexion } from '../datos/cliente';
 
 export interface InfoApertura {
@@ -78,41 +78,21 @@ function pantallaApertura(cont: HTMLElement, info: InfoApertura): void {
 
 function formularioDiferenciaApertura(info: InfoApertura, id: string): HTMLElement[] {
   const base = campoMonto({ etiqueta: 'Base que recibiste de verdad', valor: info.base_registrada });
-  const existencias = new Map(info.existencias.map((e) => [e.producto, e.existencia]));
-  const reales = new Map<string, number>();
-  const buscador = el('input', { clase: 'texto', atributos: { type: 'search', placeholder: 'Buscar producto…', 'aria-label': 'Buscar producto' } });
-  const lista = el('div', { clase: 'lista-conteo' });
-  const productos = productosSede();
-  const pintar = () => {
-    const q = buscador.value.trim().toLowerCase();
-    lista.replaceChildren(...productos.filter((p) => !q || p.nombre.toLowerCase().includes(q)).map((p) => {
-      const input = el('input', { clase: 'cantidad', atributos: { type: 'text', inputmode: 'numeric', 'aria-label': `Hay de verdad de ${p.nombre}`, placeholder: String(existencias.get(p.id) ?? 0) } });
-      const r = reales.get(p.id);
-      if (r !== undefined) input.value = String(r);
-      input.addEventListener('input', () => {
-        const c = leerCantidad(input.value);
-        input.value = c === null ? '' : String(c);
-        if (c === null || c === (existencias.get(p.id) ?? 0)) reales.delete(p.id); else reales.set(p.id, c);
-      });
-      return el('div', { clase: 'linea-conteo' }, el('span', {}, p.nombre, el('small', {}, `Registrado: ${existencias.get(p.id) ?? 0}`)), input);
-    }));
-  };
-  buscador.addEventListener('input', pintar);
-  pintar();
+  const dif = capturaDiferencias(new Map(info.existencias.map((e) => [e.producto, e.existencia])));
   const motivo = areaTexto('¿Qué pasó?', 'Ej.: faltan 2 Poker, la base estaba incompleta');
-  const foto = fotos('Foto de lo que recibiste', { minimo: 1 });
+  const foto = fotos('Foto (opcional)');
   const guardar = botonConAviso('Abrir turno con diferencia', async () => {
+    if (dif.aMedias()) throw new Error('Tienes un producto a medio cargar: agrégalo a la lista o bórralo.');
     if (!motivo.valor()) throw new Error('FALTA_MOTIVO');
-    foto.validar();
     const r = await enviar('abrir_turno', { p: { id, sede: sedeActiva(), base: base.valor() ?? 0, motivo: motivo.valor(), fotos: foto.rutas(),
-      lineas: [...reales].map(([producto, real]) => ({ producto, real })) } }, 'Abrir turno con diferencia');
+      lineas: dif.lineas() } }, 'Abrir turno con diferencia');
     avisarGuardado(r.estado, 'Turno abierto. La diferencia le llega al dueño.');
     ir('turno');
   });
   return [
     aviso('La diferencia queda a nombre de quien te entregó y le llega al dueño.', 'info'),
     tarjeta(base.raiz),
-    tarjeta(el('h2', {}, 'Inventario'), el('p', {}, 'Escribe solo los productos que no cuadran.'), buscador, lista),
+    tarjeta(el('h2', {}, 'Inventario'), el('p', {}, 'Agrega solo los productos que no cuadran. Si todo cuadra, déjalo vacío.'), dif.raiz),
     tarjeta(motivo.raiz, foto.raiz),
     guardar.raiz,
   ];
@@ -121,7 +101,7 @@ function formularioDiferenciaApertura(info: InfoApertura, id: string): HTMLEleme
 // ── Mi turno (002 H7) ──
 interface Mov {
   id: string; tipo: string; valor: number; creado_en: string; concepto: string | null; categoria_salida_id: string | null;
-  persona_id: string | null; cliente_id: string | null; sale_de_base: boolean; va_a_base: boolean; fotos: string[];
+  persona_id: string | null; cliente_id: string | null; sale_de_base: boolean; va_a_base: boolean; fotos: string[]; categoria_ingreso_id: string | null;
   movimiento_pagos: { bolsillo_id: string; valor: number }[];
   recibos: { movimiento_id: string } | { movimiento_id: string }[] | null;
 }
@@ -134,7 +114,7 @@ const NOMBRE_TIPO: Record<string, string> = {
 async function pantallaMiTurno(cont: HTMLElement, turno: string, info: InfoApertura): Promise<void> {
   const [{ data, error }, estados] = await Promise.all([
     conexion().from('movimientos')
-      .select('id,tipo,valor,creado_en,concepto,categoria_salida_id,persona_id,cliente_id,sale_de_base,va_a_base,fotos,movimiento_pagos(bolsillo_id,valor),recibos(movimiento_id)')
+      .select('id,tipo,valor,creado_en,concepto,categoria_salida_id,persona_id,cliente_id,sale_de_base,va_a_base,fotos,categoria_ingreso_id,movimiento_pagos(bolsillo_id,valor),recibos(movimiento_id)')
       .eq('turno_id', turno).order('creado_en', { ascending: false }),
     consultar<Record<string, { estado: string; correccion_pedida: boolean }>>('estado_movimientos', { p_turno: turno }),
   ]);
@@ -174,21 +154,52 @@ async function pantallaMiTurno(cont: HTMLElement, turno: string, info: InfoApert
     el('h2', {}, 'Lo registrado'),
     movs.length ? el('div', { clase: 'lista-movs' }, ...movs.map((m) => {
       const est = estados[m.id];
-      const cat = c.categoriasSalida.find((x) => x.id === m.categoria_salida_id)?.nombre;
+      const cat = c.categoriasSalida.find((x) => x.id === m.categoria_salida_id)?.nombre ?? c.categoriasIngreso.find((x) => x.id === m.categoria_ingreso_id)?.nombre;
       const quien = c.personas.find((p) => p.id === m.persona_id)?.nombre ?? c.clientes.find((x) => x.id === m.cliente_id)?.nombre;
       const bolsillos = m.movimiento_pagos.map((p) => c.bolsillos.find((b) => b.id === p.bolsillo_id)?.nombre).filter(Boolean).join(' + ');
       const detalle = [cat, quien, m.concepto, m.sale_de_base ? 'Sale de la base' : '', m.va_a_base ? 'Va a la base' : '', bolsillos].filter(Boolean).join(' · ');
       const chip = est && est.estado !== 'vigente' ? el('span', { clase: `estado-chip ${est.estado}` }, est.estado) : null;
-      // Ronda 18: pago de turno sin recibo por WhatsApp → marca y botón para enviarlo
-      const sinRecibo = (m.tipo === 'pago_turno' || m.tipo === 'vale') && (Array.isArray(m.recibos) ? !m.recibos.length : !m.recibos);
+      // Recibo por WhatsApp (rondas 18-19, 006): pago de turno, vale y fiado
+      const conRecibo = m.tipo === 'pago_turno' || m.tipo === 'vale' || m.tipo === 'fiado';
+      const sinRecibo = conRecibo && (Array.isArray(m.recibos) ? !m.recibos.length : !m.recibos);
       const persona = c.personas.find((p) => p.id === m.persona_id);
-      const recibo = sinRecibo && persona ? el('span', {}, el('span', { clase: 'estado-chip pendiente' }, 'sin recibo'),
-        boton('Enviar recibo', () => pantallaRecibo(cont, { tipo: m.tipo as 'pago_turno' | 'vale', movimiento: m.id, enviado: true, persona, valor: m.valor, medios: bolsillos.replace(' + ', ' y '), fecha: m.creado_en }), 'enlace mini')) : null;
-      return el('div', { clase: 'mov', atributos: { 'data-id': m.id } },
+      const cli = c.clientes.find((x) => x.id === m.cliente_id);
+      const destinatario = persona ?? cli;
+      // 006 FR-005: lista limpia; al tocar se abre el detalle con foto/firma, recibo y "Pedir corrección"
+      const det = el('div', { clase: 'mov-detalle', atributos: { hidden: '' } });
+      const abrirDetalle = () => {
+        const nFotos = m.fotos?.length ?? 0;
+        const fotosCaja = el('div', { clase: 'miniaturas' });
+        if (nFotos) {
+          const queEs = (m.tipo === 'pago_turno' || m.tipo === 'vale') ? (nFotos === 1 ? 'la firma' : `${nFotos} imágenes`) : (nFotos === 1 ? 'la foto' : `${nFotos} fotos`);
+          fotosCaja.append(boton(`Ver ${queEs}`, async () => {
+            fotosCaja.replaceChildren(cargando());
+            fotosCaja.replaceChildren(...await Promise.all(m.fotos.map((r) => verFoto(r))));
+          }, 'enlace mini'));
+        }
+        det.replaceChildren(
+          el('p', {}, `${fecha(m.creado_en)} · ${hora(m.creado_en)}`),
+          detalle ? el('p', {}, detalle) : el('span'),
+          fotosCaja,
+          conRecibo ? el('p', {}, sinRecibo ? 'No se ha enviado el recibo por WhatsApp.' : '✓ Recibo por WhatsApp enviado.') : el('span'),
+          sinRecibo && destinatario ? boton('Enviar recibo por WhatsApp', () => pantallaRecibo(cont, {
+            tipo: m.tipo as 'pago_turno' | 'vale' | 'fiado', cliente: !persona, movimiento: m.id, enviado: true, persona: destinatario, valor: m.valor,
+            medios: bolsillos.replace(' + ', ' y '), fecha: m.creado_en }), 'boton secundario') : el('span'),
+          est?.correccion_pedida ? el('p', {}, el('span', { clase: 'estado-chip pendiente' }, 'corrección pedida'), ' El dueño ya tiene tu pedido.')
+            : boton('Pedir corrección', () => ir('correccion', { id: m.id, turno }), 'boton secundario'));
+      };
+      const cab = el('button', { clase: 'mov-toque', atributos: { type: 'button', 'aria-expanded': 'false' } },
         el('div', { clase: 'mov-cab' }, el('strong', {}, NOMBRE_TIPO[m.tipo] ?? m.tipo), el('span', { clase: 'num' }, `${m.tipo === 'entrada_base' ? '+' : ''}${pesos(m.valor)}`)),
-        el('div', { clase: 'mov-det' }, el('span', {}, `${hora(m.creado_en)} · ${detalle}`), chip, recibo,
-          est?.correccion_pedida ? el('span', { clase: 'estado-chip pendiente' }, 'corrección pedida')
-            : boton('Pedir corrección', () => ir('correccion', { id: m.id, turno }), 'enlace mini')));
+        el('div', { clase: 'mov-det' }, el('span', {}, `${hora(m.creado_en)} · ${detalle}`), chip,
+          sinRecibo ? el('span', { clase: 'estado-chip pendiente' }, 'sin recibo') : null,
+          est?.correccion_pedida ? el('span', { clase: 'estado-chip pendiente' }, 'corrección pedida') : null));
+      cab.addEventListener('click', () => {
+        const abierto = !det.hidden;
+        if (!abierto) abrirDetalle();
+        det.hidden = abierto;
+        cab.setAttribute('aria-expanded', String(!abierto));
+      });
+      return el('div', { clase: 'mov', atributos: { 'data-id': m.id } }, cab, det);
     })) : vacio('Todavía no hay registros en este turno.'),
     movs.length ? tarjeta(el('h2', {}, 'Totales'),
       ...[...porTipo].map(([t, v]) => fila(NOMBRE_TIPO[t] ?? t, pesos(v))),
@@ -238,38 +249,22 @@ export async function pantallaAjusteDurante(cont: HTMLElement, params: URLSearch
   cont.replaceChildren(cargando());
   const conteo = await consultar<{ productos: { producto: string; sugerido: number }[] }>('conteo_cierre', { p_turno: turno });
   const sistema = new Map(conteo.productos.map((p) => [p.producto, p.sugerido]));
-  const reales = new Map<string, number>();
-  const buscador = el('input', { clase: 'texto', atributos: { type: 'search', placeholder: 'Buscar producto…', 'aria-label': 'Buscar producto' } });
-  const lista = el('div', { clase: 'lista-conteo' });
-  const productos = productosSede();
-  const pintar = () => {
-    const q = buscador.value.trim().toLowerCase();
-    lista.replaceChildren(...productos.filter((p) => !q || p.nombre.toLowerCase().includes(q)).map((p) => {
-      const input = el('input', { clase: 'cantidad', atributos: { type: 'text', inputmode: 'numeric', 'aria-label': `Hay de verdad de ${p.nombre}`, placeholder: String(sistema.get(p.id) ?? 0) } });
-      if (reales.has(p.id)) input.value = String(reales.get(p.id));
-      input.addEventListener('input', () => {
-        const c = leerCantidad(input.value);
-        input.value = c === null ? '' : String(c);
-        if (c === null) reales.delete(p.id); else reales.set(p.id, c);
-      });
-      return el('div', { clase: 'linea-conteo' }, el('span', {}, p.nombre, el('small', {}, `Según el sistema: ${sistema.get(p.id) ?? 0}`)), input);
-    }));
-  };
-  buscador.addEventListener('input', pintar);
-  pintar();
+  const dif = capturaDiferencias(sistema);
   const motivo = areaTexto('¿Qué pasó?');
   const foto = fotos('Foto (opcional)');
   const id = uuid();
   const guardar = botonConAviso('Reportar diferencia', async () => {
-    if (!reales.size) throw new Error('SIN_LINEAS');
+    if (dif.aMedias()) throw new Error('Tienes un producto a medio cargar: agrégalo a la lista o bórralo.');
+    if (!dif.cantidad()) throw new Error('SIN_LINEAS');
     if (!motivo.valor()) throw new Error('FALTA_MOTIVO');
+    const n = dif.cantidad();
     const r = await enviar('reportar_ajuste_durante', { p: { id, turno, motivo: motivo.valor(), fotos: foto.rutas(),
-      lineas: [...reales].map(([producto, real]) => ({ producto, real })) } }, 'Diferencia de inventario');
-    avisarGuardado(r.estado, `Diferencia de ${reales.size} producto${reales.size === 1 ? '' : 's'} reportada al dueño.`);
+      lineas: dif.lineas() } }, 'Diferencia de inventario');
+    avisarGuardado(r.estado, `Diferencia de ${n} producto${n === 1 ? '' : 's'} reportada al dueño.`);
     ir('turno');
   });
   cont.replaceChildren(titulo('Diferencia de inventario', () => ir('turno')),
     aviso('Queda a nombre de quien abrió este turno y le llega al dueño.'),
-    tarjeta(el('p', {}, 'Escribe cuánto hay de verdad, solo en los productos que no cuadran.'), buscador, lista),
+    tarjeta(el('p', {}, 'Agrega solo los productos que no cuadran y cuánto hay de verdad.'), dif.raiz),
     tarjeta(motivo.raiz, foto.raiz), guardar.raiz);
 }
