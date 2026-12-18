@@ -5,7 +5,7 @@ export default defineConfig({
   base: process.env.GITHUB_ACTIONS ? '/cygnus-app/' : '/',
   build: { target: 'es2022', sourcemap: false },
   test: {
-    include: ['tests/core/**/*.test.ts', 'tests/servidor/**/*.test.ts', 'tests/seguridad/**/*.test.ts'],
+    include: ['tests/core/**/*.test.ts', 'tests/servidor/**/*.test.ts', 'tests/seguridad/**/*.test.ts', 'tests/fotos/**/*.test.ts'],
     environment: 'node',
   },
 });
