@@ -1,7 +1,7 @@
 // Compra (002 FR-005, rondas 10-14): proveedor (o crearlo ahí mismo); productos como en el MVP de Google
 // (ronda 14): se elige el producto, se suman paquetes (+30, +24, +6, +1), cantidad y subtotal de la factura
 // con el costo por unidad en vivo, "Agregar a la factura", y abajo el ticket plano con ✕.
-// Pago "todo / una parte / nada" y más datos opcionales (factura electrónica, envases).
+// Pago "todo / una parte / nada", factura electrónica obligatoria y foto. Envases: fuera por ahora (ronda 17).
 import { cargarCatalogo, catalogo, productosSede } from '../app/catalogo';
 import { consultar, enviar } from '../app/envio';
 import { fotos } from '../app/fotos';
@@ -166,16 +166,17 @@ export function pantallaCompra(cont: HTMLElement, params: URLSearchParams): void
     clearTimeout(temporizador);
     temporizador = window.setTimeout(() => sinMover(() => { confirmacion.hidden = true; recien = null; pintarTicket(); }), 4000);
     navigator.vibrate?.(30);
-    // Ronda 16: la pantalla no se mueve; la factura crece arriba y el selector queda bajo el pulgar.
-    sinMover(() => {
-      confirmacion.hidden = false;
-      select.value = '';
-      cantidad.value = '';
-      subtotal.fijar(null);
-      captura.hidden = true;
-      pintarTicket();
-      recalcular();
-    });
+    // Ronda 17: el formulario se cierra y la pantalla deja el selector a media altura (donde está el pulgar),
+    // con lo último de la factura visible arriba; nunca queda la pantalla en blanco.
+    confirmacion.hidden = false;
+    select.value = '';
+    cantidad.value = '';
+    subtotal.fijar(null);
+    captura.hidden = true;
+    pintarTicket();
+    recalcular();
+    const r = select.getBoundingClientRect();
+    window.scrollBy(0, r.top + r.height / 2 - window.innerHeight * 0.55);
   });
   captura.append(tituloCaptura, paquetes,
     el('div', { clase: 'dos-campos' },
@@ -255,7 +256,6 @@ export function pantallaCompra(cont: HTMLElement, params: URLSearchParams): void
     el('button', { clase: `opcion-pago ${feRecibida === v ? 'activo' : ''}`, atributos: { type: 'button', role: 'radio', 'aria-checked': String(feRecibida === v) },
       al: { click: () => { feRecibida = v; pintarFe(); } } }, t)));
   pintarFe();
-  const envases = campo('Envases devueltos', { modo: 'numeric' });
   const foto = fotos('Foto de la factura', { minimo: 1 });
 
   const guardar = botonConAviso('Guardar compra', async () => {
@@ -269,7 +269,7 @@ export function pantallaCompra(cont: HTMLElement, params: URLSearchParams): void
     const r = await enviar<{ pendiente: number }>('registrar_compra', { p: {
       id, turno, proveedor: proveedor.valor(), numero: numero.valor() || null, total: t,
       lineas: lineas.map((l) => ({ producto: l.producto, unidades: l.unidades, costo_linea: l.subtotal })),
-      pagos: modoPago === 'nada' ? [] : pagos.pagos(), fe_recibida: feRecibida, envases_devueltos: leerCantidad(envases.valor()) ?? 0, fotos: foto.rutas(),
+      pagos: modoPago === 'nada' ? [] : pagos.pagos(), fe_recibida: feRecibida, envases_devueltos: 0, fotos: foto.rutas(),
       lat: u?.lat, lon: u?.lon, precision: u?.precision } }, `Compra ${pesos(t)}`);
     avisarAlVolver(r.estado === 'enviado' && r.datos.pendiente > 0
       ? `Compra guardada. Quedan ${pesos(r.datos.pendiente)} por pagar al proveedor; el dueño ya fue avisado.`
@@ -289,7 +289,6 @@ export function pantallaCompra(cont: HTMLElement, params: URLSearchParams): void
     tarjeta(el('h2', {}, '¿Cuánto pagaste?'), botonesPago, pagado.raiz, debe, pagos.raiz),
     tarjeta(el('h2', {}, '¿Llegó la factura electrónica?'), el('p', { clase: 'ayuda' }, 'Si no llegó, queda en tu lista de facturas electrónicas por cobrar al proveedor.'), botonesFe),
     tarjeta(foto.raiz),
-    el('details', { clase: 'tarjeta' }, el('summary', {}, 'Más datos (opcional)'), envases.raiz),
     guardar.raiz);
   terminar.addEventListener('click', () => {
     avisoTerminar.hidden = true;
