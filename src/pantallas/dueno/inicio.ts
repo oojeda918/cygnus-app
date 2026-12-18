@@ -35,7 +35,10 @@ function textoAlerta(a: Resumen['alertas'][number]): string {
 
 export async function pantallaInicioDueno(cont: HTMLElement): Promise<void> {
   cont.replaceChildren(cargando());
-  const r = await consultar<Resumen>('resumen_dueno');
+  const [r, uso] = await Promise.all([
+    consultar<Resumen>('resumen_dueno'),
+    consultar<{ usado: number; limite: number; porcentaje: number }>('uso_fotos').catch(() => null),
+  ]);
   const decidir = async (id: string, accion: 'aprobar' | 'rechazar', caja: HTMLElement) => {
     let motivo: string | null = null;
     if (accion === 'rechazar') {
@@ -49,6 +52,9 @@ export async function pantallaInicioDueno(cont: HTMLElement): Promise<void> {
   };
   cont.replaceChildren(
     titulo('Inicio'),
+    uso && uso.porcentaje >= 80
+      ? aviso(`El espacio de fotos va en ${uso.porcentaje}% (${Math.round(uso.usado / 1048576)} de ${Math.round(uso.limite / 1048576)} MB). Hay que liberar espacio o ampliar el plan antes de que se llene.`, 'alerta')
+      : el('span'),
     r.turnos_abiertos.length ? tarjeta(el('h2', {}, 'Turnos abiertos'), ...r.turnos_abiertos.map((t) => el('p', {}, `${t.sede}: ${t.responsable} desde ${hora(t.desde)}`))) : el('span'),
     el('h2', {}, `Por aprobar (${r.pendientes.length})`),
     ...(r.pendientes.length ? r.pendientes.map((p) => {
@@ -79,6 +85,6 @@ export async function pantallaInicioDueno(cont: HTMLElement): Promise<void> {
     el('div', { clase: 'mov-cab' }, el('h2', {}, `Alertas (${r.alertas.length})`),
       r.alertas.length ? boton('Marcar todas como vistas', async () => { await consultar('marcar_alertas_vistas', { p_ids: r.alertas.map((a) => a.id) }); ir('inicio'); }, 'enlace mini') : null),
     ...(r.alertas.length ? r.alertas.map((a) => el('div', { clase: 'mov' },
-      el('div', { clase: 'mov-cab' }, el('span', {}, textoAlerta(a)), el('small', {}, `${a.sede ?? ''} ${hora(a.fecha)}`)))) : [vacio('Sin alertas nuevas.')]),
+      el('span', {}, textoAlerta(a)), el('small', { clase: 'ayuda' }, `${a.sede ?? ''} · ${hora(a.fecha)}`))) : [vacio('Sin alertas nuevas.')]),
   );
 }
