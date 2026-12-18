@@ -1,4 +1,5 @@
 // Spec 004 H4 · Mi cuenta: vales, deudas con su origen, pagos de turno y un estimado (solo consulta).
+import { botonesCambiarBar } from '../app/bares';
 import { consultar } from '../app/envio';
 import { boton, cargando, el, fecha, fila, pesos, tarjeta, titulo, vacio } from '../app/kit';
 import { bloquear, salirDelTodo } from '../app/sesion';
@@ -34,6 +35,7 @@ export async function pantallaMiCuenta(cont: HTMLElement): Promise<void> {
     tarjeta(el('h2', {}, 'Deudas'), ...(c.deudas.length ? c.deudas.map((d) => fila(`${fecha(d.fecha)} · ${ORIGEN[d.origen] ?? d.origen}`, pesos(d.valor))) : [vacio('No tienes deudas.')])),
     tarjeta(el('h2', {}, 'Pagos de turno'), ...(c.pagos_turno.length ? c.pagos_turno.map((p) => fila(fecha(p.fecha), pesos(p.valor))) : [vacio('Sin pagos en esta quincena.')])),
     c.incentivos.length ? tarjeta(el('h2', {}, 'Incentivos'), ...c.incentivos.map((i) => fila(`${fecha(i.fecha)} ${i.concepto ?? ''}`, pesos(i.valor)))) : el('span'),
+    ...botonesCambiarBar(),
     boton('Salir', () => bloquear('salida'), 'boton secundario'),
     boton('Salir y olvidar este celular', () => salirDelTodo(), 'enlace discreto'));
 }

@@ -1,12 +1,14 @@
 // Spec 004 H1-H2: contraseña, cambio de contraseña, crear PIN, entrar con PIN, cambiar de usuario.
 import { campo, boton, botonConAviso, el, titulo } from '../app/kit';
 import { mensajeError } from '../app/errores';
-import { cambiarClave, crearPin, entrarConClave, entrarConPin, fijarNegocio, negocioCodigo, ultimoUsuario, usuariosConPin } from '../app/sesion';
+import { BARES, ENTORNO, nombreBar } from '../config';
+import { cambiarClave, crearPin, entrarConClave, entrarConPin, fijarNegocio, negocioCodigo, ultimoUsuario, usuariosConPin, type CuentaGuardada } from '../app/sesion';
 
 type Listo = () => void;
 
 export function pantallaIngreso(cont: HTMLElement, listo: Listo, forzarClave = false): void {
-  const conPin = usuariosConPin();
+  // Primero la cuenta del bar elegido (Cambiar de bar lo fija); si en ese bar no hay PIN, contraseña
+  const conPin = usuariosConPin().filter((u) => u.negocio === negocioCodigo());
   const ultimo = ultimoUsuario();
   const quien = conPin.find((u) => u.usuario === ultimo) ?? conPin[0];
   if (quien && !forzarClave) return pantallaPin(cont, quien, listo);
@@ -21,10 +23,18 @@ function pantallaClave(cont: HTMLElement, listo: Listo, aviso?: string) {
   const usuario = campo('Usuario', { auto: 'username', valor: ultimoUsuario() ?? '' });
   usuario.input.autocapitalize = 'none';
   const clave = campo('Contraseña', { tipo: 'password', auto: 'current-password' });
-  const negocio = campo('Negocio', { valor: negocioCodigo() });
-  const bloqueNegocio = el('details', { clase: 'discreto' }, el('summary', {}, 'Cambiar negocio'), negocio.raiz);
+  // Spec 007: botones de bar; el código escrito queda escondido solo para pruebas (negocio demo)
+  const bares = BARES[ENTORNO];
+  let elegido = negocioCodigo();
+  const botonesBar = el('div', { clase: 'chips bares', atributos: { role: 'radiogroup', 'aria-label': '¿A qué bar entras?' } });
+  const pintarBares = () => botonesBar.replaceChildren(...bares.map((b) => el('button', {
+    clase: `chip ${b.codigo === elegido ? 'activo' : ''}`, atributos: { type: 'button', role: 'radio', 'aria-checked': String(b.codigo === elegido) },
+    al: { click: () => { elegido = b.codigo; negocio.input.value = ''; pintarBares(); } } }, b.nombre)));
+  const negocio = campo('Código del negocio', { valor: bares.some((b) => b.codigo === elegido) ? '' : elegido });
+  pintarBares();
+  const bloqueNegocio = ENTORNO === 'pruebas' ? el('details', { clase: 'discreto' }, el('summary', {}, 'Otro negocio'), negocio.raiz) : null;
   const entrar = botonConAviso('Entrar', async () => {
-    if (negocio.valor()) fijarNegocio(negocio.valor());
+    fijarNegocio(negocio.valor() || elegido);
     if (!usuario.valor() || !clave.input.value) throw new Error('CLAVE_ERRADA');
     const r = await entrarConClave(usuario.valor(), clave.input.value);
     if (r === 'cambiar_clave') pantallaCambiarClave(cont, listo);
@@ -35,6 +45,7 @@ function pantallaClave(cont: HTMLElement, listo: Listo, aviso?: string) {
   marco(cont,
     el('h1', {}, 'Entrar'),
     aviso ? el('p', { clase: 'nota nota-alerta' }, aviso) : null,
+    bares.length > 1 ? el('p', { clase: 'etiqueta' }, '¿A qué bar entras?') : null, bares.length > 1 ? botonesBar : null,
     usuario.raiz, clave.raiz, entrar.raiz,
     otros.length ? boton('Entrar con PIN', () => pantallaPin(cont, otros[0]!, listo), 'enlace') : null,
     bloqueNegocio);
@@ -93,12 +104,12 @@ function pantallaCrearPin(cont: HTMLElement, listo: Listo) {
   marco(cont, el('h1', {}, 'Crea tu PIN'), sub, aviso, t.raiz);
 }
 
-function pantallaPin(cont: HTMLElement, quien: { usuario: string; nombre: string }, listo: Listo) {
+function pantallaPin(cont: HTMLElement, quien: CuentaGuardada, listo: Listo) {
   const aviso = el('p', { clase: 'aviso-error', atributos: { role: 'alert', hidden: '' } });
   const t = tecladoPin(async (pin) => {
     aviso.hidden = true;
     try {
-      const r = await entrarConPin(quien.usuario, pin);
+      const r = await entrarConPin(quien, pin);
       if (r.ok) return listo();
       if (r.motivo === 'usar_clave') return pantallaClave(cont, listo, 'Por seguridad, entra con tu contraseña.');
       aviso.textContent = r.quedan === 1 ? 'PIN incorrecto. Te queda 1 intento.' : `PIN incorrecto. Te quedan ${r.quedan} intentos.`;
@@ -108,12 +119,14 @@ function pantallaPin(cont: HTMLElement, quien: { usuario: string; nombre: string
       aviso.hidden = false;
     }
   }, 'PIN');
-  const otros = usuariosConPin().filter((u) => u.usuario !== quien.usuario);
+  const otros = usuariosConPin().filter((u) => !(u.usuario === quien.usuario && u.negocio === quien.negocio));
+  const varios = new Set(usuariosConPin().map((u) => u.negocio)).size > 1;
   marco(cont,
     el('h1', {}, `Hola, ${quien.nombre.split(' ')[0]}`),
+    el('p', { clase: 'bar-actual' }, nombreBar(quien.negocio)),
     el('p', {}, 'Escribe tu PIN'),
     aviso, t.raiz,
-    ...otros.map((o) => boton(`Soy ${o.nombre}`, () => pantallaPin(cont, o, listo), 'enlace')),
+    ...otros.map((o) => boton(o.usuario === quien.usuario || varios ? `${o.nombre} · ${nombreBar(o.negocio)}` : `Soy ${o.nombre}`, () => { fijarNegocio(o.negocio); pantallaPin(cont, o, listo); }, 'enlace')),
     boton('Entrar con otro usuario', () => pantallaClave(cont, listo), 'enlace'));
 }
 

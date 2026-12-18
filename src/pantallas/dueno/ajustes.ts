@@ -1,4 +1,5 @@
 // Spec 005/006 · Menú Más, parámetros y mensajes de WhatsApp. Las listas con ficha están en fichas.ts.
+import { botonesCambiarBar } from '../../app/bares';
 import { cargarCatalogo, catalogo, nombreSede, sedeActiva } from '../../app/catalogo';
 import { mensajeError } from '../../app/errores';
 import {
@@ -27,6 +28,7 @@ export function pantallaMas(cont: HTMLElement): void {
   ];
   cont.replaceChildren(titulo('Más'),
     el('div', { clase: 'menu' }, ...items.map(([r, t]) => el('a', { clase: 'item-menu', atributos: { href: `#/${r}` } }, t))),
+    ...botonesCambiarBar(),
     boton('Salir', () => bloquear('salida'), 'boton secundario'),
     boton('Salir y olvidar este celular', () => salirDelTodo(), 'enlace discreto'));
 }

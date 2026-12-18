@@ -27,3 +27,11 @@ export const supabaseConfig = (): ConfigSupabase => PROYECTOS[ENTORNO];
 
 // Negocio por defecto de cada entorno (el correo interno es usuario@<codigo>.cygnus.invalid)
 export const NEGOCIO_DEFECTO: Record<Entorno, string> = { pruebas: 'monbo', monbo: 'monbo' };
+
+// Spec 007 · Bares que se ofrecen en la pantalla de entrar (cada uno es un negocio independiente).
+export interface Bar { codigo: string; nombre: string }
+export const BARES: Record<Entorno, Bar[]> = {
+  pruebas: [{ codigo: 'monbo', nombre: 'MONBO Terreros' }, { codigo: 'estancia', nombre: 'MONBO Estancia' }],
+  monbo: [{ codigo: 'monbo', nombre: 'MONBO Terreros' }, { codigo: 'estancia', nombre: 'MONBO Estancia' }],
+};
+export const nombreBar = (codigo: string): string => BARES[ENTORNO].find((b) => b.codigo === codigo)?.nombre ?? codigo;

@@ -19,7 +19,9 @@ export interface Yo {
   minutos_inactividad: number;
 }
 
-interface Dispositivo { usuario: string; nombre: string; dispositivo: string; token: Cifrado }
+interface Dispositivo { usuario: string; nombre: string; negocio?: string; dispositivo: string; token: Cifrado }
+/** Una cuenta guardada en el celular: el mismo usuario puede existir en dos bares (spec 007). */
+export interface CuentaGuardada { usuario: string; nombre: string; negocio: string }
 
 const CLAVE_DISP = 'cygnus:dispositivos:v1';
 const CLAVE_NEGOCIO = 'cygnus:negocio';
@@ -28,6 +30,7 @@ const CLAVE_ULTIMO = 'cygnus:ultimo-usuario';
 let yo: Yo | null = null;
 let llaveMemoria: string | null = null;
 let usuarioActual: string | null = null;
+let negocioActual: string | null = null;
 let ultimoUso = Date.now();
 let alBloquear: (() => void) | null = null;
 
@@ -44,20 +47,22 @@ export function fijarNegocio(codigo: string): void {
   localStorage.setItem(CLAVE_NEGOCIO, codigo.trim().toLowerCase());
 }
 
-function dispositivos(): Dispositivo[] {
+function dispositivos(): (Dispositivo & { negocio: string })[] {
   try {
-    return JSON.parse(localStorage.getItem(CLAVE_DISP) || '[]') as Dispositivo[];
+    // Los guardados antes de la spec 007 no tenían negocio: son del negocio por defecto
+    return (JSON.parse(localStorage.getItem(CLAVE_DISP) || '[]') as Dispositivo[]).map((d) => ({ ...d, negocio: d.negocio ?? NEGOCIO_DEFECTO[ENTORNO] }));
   } catch {
     return [];
   }
 }
+const mismo = (d: { usuario: string; negocio: string }, usuario: string | null, negocio: string | null) => d.usuario === usuario && d.negocio === negocio;
 function guardarDispositivos(lista: Dispositivo[]) {
   localStorage.setItem(CLAVE_DISP, JSON.stringify(lista));
 }
 
 /** Usuarios que ya entraron con contraseña en este celular (pueden usar PIN). */
-export function usuariosConPin(): { usuario: string; nombre: string }[] {
-  return dispositivos().map((d) => ({ usuario: d.usuario, nombre: d.nombre }));
+export function usuariosConPin(): CuentaGuardada[] {
+  return dispositivos().map((d) => ({ usuario: d.usuario, nombre: d.nombre, negocio: d.negocio }));
 }
 export const ultimoUsuario = () => localStorage.getItem(CLAVE_ULTIMO);
 
@@ -85,7 +90,7 @@ function vigilarRenovacion() {
 
 async function guardarToken(usuario: string, refresh: string) {
   const lista = dispositivos();
-  const d = lista.find((x) => x.usuario === usuario);
+  const d = lista.find((x) => mismo(x, usuario, negocioActual));
   if (!d || !llaveMemoria) return;
   d.token = await cifrar(llaveMemoria, refresh);
   guardarDispositivos(lista);
@@ -100,14 +105,14 @@ export async function entrarConClave(usuario: string, clave: string): Promise<Re
   const { error } = await conexion().auth.signInWithPassword({ email: `${u}@${negocioCodigo()}.cygnus.invalid`, password: clave });
   if (error) throw new Error(error.status && error.status >= 500 ? 'Failed to fetch' : 'CLAVE_ERRADA');
   usuarioActual = u;
+  negocioActual = negocioCodigo();
   await cargarYo();
   localStorage.setItem(CLAVE_ULTIMO, u);
   await conexion().rpc('registrar_ingreso', { p_resultado: 'clave_ok' });
   vigilarRenovacion();
   marcarUso();
   if (yo!.debe_cambiar_clave) return 'cambiar_clave';
-  if (!dispositivos().some((d) => d.usuario === u)) return 'crear_pin';
-  // Ya tenía PIN en este celular pero entró con clave: se crea un PIN nuevo (el anterior pudo bloquearse)
+  // Siempre se crea PIN (si ya tenía uno en este celular, el anterior pudo bloquearse)
   return 'crear_pin';
 }
 
@@ -127,23 +132,25 @@ export async function crearPin(pin: string): Promise<void> {
   const sesion = (await conexion().auth.getSession()).data.session;
   if (!sesion || !usuarioActual) throw new Error('SIN_ACCESO');
   llaveMemoria = k_disp;
-  const lista = dispositivos().filter((d) => d.usuario !== usuarioActual);
-  lista.push({ usuario: usuarioActual, nombre: yo?.nombre ?? usuarioActual, dispositivo, token: await cifrar(k_disp, sesion.refresh_token) });
+  const lista = dispositivos().filter((d) => !mismo(d, usuarioActual, negocioActual));
+  lista.push({ usuario: usuarioActual, nombre: yo?.nombre ?? usuarioActual, negocio: negocioActual ?? negocioCodigo(), dispositivo, token: await cifrar(k_disp, sesion.refresh_token) });
   guardarDispositivos(lista);
 }
 
 export type ResultadoPin = { ok: true } | { ok: false; motivo: 'pin_errado'; quedan: number } | { ok: false; motivo: 'usar_clave' };
 
-export async function entrarConPin(usuario: string, pin: string): Promise<ResultadoPin> {
-  const d = dispositivos().find((x) => x.usuario === usuario);
+export async function entrarConPin(cuenta: CuentaGuardada, pin: string): Promise<ResultadoPin> {
+  const usuario = cuenta.usuario;
+  const d = dispositivos().find((x) => mismo(x, cuenta.usuario, cuenta.negocio));
   if (!d) return { ok: false, motivo: 'usar_clave' };
+  fijarNegocio(d.negocio);
   soltarConexion();
   const { data, error } = await conexion().rpc('desbloquear', { p_dispositivo: d.dispositivo, p_pin: pin });
   if (error) throw error;
   const r = data as { ok: boolean; k_disp?: string; motivo?: string; quedan?: number };
   if (!r.ok) {
     if (r.motivo === 'usar_clave') {
-      olvidarCelular(usuario);
+      olvidarCelular(usuario, d.negocio);
       return { ok: false, motivo: 'usar_clave' };
     }
     return { ok: false, motivo: 'pin_errado', quedan: r.quedan ?? 0 };
@@ -152,6 +159,7 @@ export async function entrarConPin(usuario: string, pin: string): Promise<Result
     const refresh = await descifrar(r.k_disp!, d.token);
     llaveMemoria = r.k_disp!;
     usuarioActual = usuario;
+    negocioActual = d.negocio;
     vigilarRenovacion();
     const s = await conexion().auth.refreshSession({ refresh_token: refresh });
     if (s.error || !s.data.session) throw s.error ?? new Error('sin sesión');
@@ -162,14 +170,22 @@ export async function entrarConPin(usuario: string, pin: string): Promise<Result
     return { ok: true };
   } catch {
     // La sesión venció o la cortó el dueño: hay que entrar con contraseña
-    olvidarCelular(usuario);
+    olvidarCelular(usuario, d.negocio);
     soltarConexion();
     return { ok: false, motivo: 'usar_clave' };
   }
 }
 
-export function olvidarCelular(usuario: string): void {
-  guardarDispositivos(dispositivos().filter((d) => d.usuario !== usuario));
+export function olvidarCelular(usuario: string, negocio = negocioCodigo()): void {
+  guardarDispositivos(dispositivos().filter((d) => !mismo(d, usuario, negocio)));
+}
+
+/** Spec 007 · Pasar a otro bar: bloquea esta sesión y la pantalla de entrar abre la cuenta de ese bar (PIN o contraseña). */
+export async function cambiarDeBar(codigo: string): Promise<void> {
+  const u = usuarioActual;
+  fijarNegocio(codigo);
+  if (u) localStorage.setItem(CLAVE_ULTIMO, u);
+  await bloquear('salida');
 }
 
 /** Bloquear (salir o inactividad): queda el PIN para volver a entrar. */
@@ -180,6 +196,7 @@ export async function bloquear(motivo: 'salida' | 'inactividad'): Promise<void> 
   yo = null;
   llaveMemoria = null;
   usuarioActual = null;
+  negocioActual = null;
   soltarConexion();
   alBloquear?.();
 }
@@ -187,8 +204,9 @@ export async function bloquear(motivo: 'salida' | 'inactividad'): Promise<void> 
 /** Salir y olvidar este celular (pedirá contraseña la próxima vez). */
 export async function salirDelTodo(): Promise<void> {
   const u = usuarioActual;
+  const n = negocioActual ?? undefined;
   try { await conexion().auth.signOut({ scope: 'local' }); } catch { /* sin señal */ }
-  if (u) olvidarCelular(u);
+  if (u) olvidarCelular(u, n);
   await bloquear('salida');
 }
 
