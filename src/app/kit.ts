@@ -93,6 +93,12 @@ export function campoBuscable(etiqueta: string, opciones: Opcion[], op: OpBuscab
   const lista = el('div', { clase: 'sugerencias', atributos: { id: idLista, role: 'listbox', hidden: '' } });
   const limpiar = el('button', { clase: 'limpiar-busqueda', atributos: { type: 'button', 'aria-label': 'Borrar y cerrar', hidden: '' } }, '✕');
   const aviso = avisoError();
+  const frecuentes = (op.frecuentes ?? []).map((v) => opciones.find((o) => o.valor === v)).filter((o): o is Opcion => !!o).slice(0, 4);
+  const chips = frecuentes.length
+    ? el('div', { clase: 'chips' }, ...frecuentes.map((o) => el('button', { clase: 'chip', atributos: { type: 'button' }, al: { click: () => elegir(o) } }, o.texto)))
+    : null;
+  const raiz = el('div', { clase: 'campo buscable' }, el('label', { atributos: { for: id } }, etiqueta), chips,
+    el('div', { clase: 'caja-buscador' }, input, limpiar), lista, aviso.raiz);
 
   const cerrar = () => { lista.hidden = true; input.setAttribute('aria-expanded', 'false'); limpiar.hidden = !input.value; };
   const elegir = (o: Opcion) => {
@@ -110,8 +116,7 @@ export function campoBuscable(etiqueta: string, opciones: Opcion[], op: OpBuscab
     input.blur();
   };
   const fila = (texto: string, detalle: string | undefined, accion: () => void, clase = 'opcion') =>
-    el('button', { clase, atributos: { type: 'button', role: 'option' },
-      al: { pointerdown: (e: Event) => e.preventDefault(), click: accion } }, texto, detalle ? el('small', {}, detalle) : null);
+    el('button', { clase, atributos: { type: 'button', role: 'option' }, al: { click: accion } }, texto, detalle ? el('small', {}, detalle) : null);
   function pintar() {
     const q = normalizar(input.value);
     const coinciden = opciones.filter((o) => !q || normalizar(`${o.texto} ${o.detalle ?? ''}`).includes(q));
@@ -142,19 +147,23 @@ export function campoBuscable(etiqueta: string, opciones: Opcion[], op: OpBuscab
     if (elegido) { elegido = null; input.classList.remove('lleno'); }
     pintar();
   });
-  input.addEventListener('blur', () => setTimeout(() => {
+  // La lista NO se cierra al perder el foco (en el celular el toque llega después del blur y se perdía
+  // "Crear «X»"). Se cierra al elegir, con la ✕, con Escape o al tocar fuera del buscador.
+  const salir = () => {
     cerrar();
-    if (!elegido && !op.limpiarAlElegir) input.value = '';
-    else if (elegido) input.value = elegido.texto;
-  }, 120));
+    if (elegido) input.value = elegido.texto;
+    else if (!op.limpiarAlElegir) input.value = '';
+  };
+  document.addEventListener('pointerdown', (e) => {
+    if (!lista.hidden && !raiz.contains(e.target as Node)) salir();
+  });
   input.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { input.blur(); }
+    if (e.key === 'Escape') { salir(); input.blur(); }
     if (e.key === 'Enter') {
       e.preventDefault();
       (lista.querySelector('button.opcion') as HTMLButtonElement | null)?.click();
     }
   });
-  limpiar.addEventListener('pointerdown', (e) => e.preventDefault());
   limpiar.addEventListener('click', () => {
     input.value = '';
     elegido = null;
@@ -162,13 +171,8 @@ export function campoBuscable(etiqueta: string, opciones: Opcion[], op: OpBuscab
     cerrar();
     input.blur();
   });
-  const frecuentes = (op.frecuentes ?? []).map((v) => opciones.find((o) => o.valor === v)).filter((o): o is Opcion => !!o).slice(0, 4);
-  const chips = frecuentes.length
-    ? el('div', { clase: 'chips' }, ...frecuentes.map((o) => el('button', { clase: 'chip', atributos: { type: 'button' }, al: { click: () => elegir(o) } }, o.texto)))
-    : null;
   return {
-    raiz: el('div', { clase: 'campo buscable' }, el('label', { atributos: { for: id } }, etiqueta), chips,
-      el('div', { clase: 'caja-buscador' }, input, limpiar), lista, aviso.raiz),
+    raiz,
     input,
     valor: () => elegido?.valor ?? '',
     elegido: () => elegido,
