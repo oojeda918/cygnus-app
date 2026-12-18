@@ -1,6 +1,53 @@
-:root { --fondo:#F4F4F1; --texto:#14161A; --suave:#4A4F57; --primario:#0B4FB8; }
+/* Colores y medidas del diseño aprobado (diseno/prototipo, rondas 9-12) */
+:root {
+  --fondo: #F4F4F1; --tarjeta: #FFFFFF; --texto: #14161A; --suave: #4A4F57;
+  --borde: #CDD1D6; --linea: #D9DCE1; --gris: #EEF0F2;
+  --primario: #0B4FB8; --primario-osc: #083B8A; --primario-claro: #E8EEF8;
+  --ok: #15803D; --ok-texto: #166534; --alerta: #FFF4E5; --error: #B42318;
+  --apagado: #E6E7E9;
+}
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--fondo); color: var(--texto); font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-main { max-width: 480px; margin: 0 auto; padding: 24px 20px; }
-h1 { font-size: 26px; margin: 0 0 8px; }
+body { margin: 0; background: var(--fondo); color: var(--texto); font: 16px/1.45 Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-text-size-adjust: 100%; }
+main { max-width: 480px; margin: 0 auto; padding: 20px 16px 40px; display: flex; flex-direction: column; gap: 14px; }
+h1 { font-size: 26px; margin: 0; }
+h2 { font-size: 18px; margin: 8px 0 0; }
 p { color: var(--suave); margin: 0; }
+.tarjeta { background: var(--tarjeta); border-radius: 16px; box-shadow: 0 1px 0 var(--linea); padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.oculto { display: none; }
+
+/* Campos */
+.campo { display: flex; flex-direction: column; gap: 6px; }
+.campo label { font-weight: 600; font-size: 15px; }
+input.monto, input.texto { height: 52px; border-radius: 12px; border: 1px solid var(--borde); padding: 0 14px; font: 600 20px Inter, system-ui, sans-serif; font-variant-numeric: tabular-nums; width: 100%; background: #fff; color: var(--texto); }
+input:focus-visible, button:focus-visible { outline: 3px solid var(--primario); outline-offset: 2px; }
+
+/* Botones (alto 58 para una mano y prisa) */
+button { font: inherit; cursor: pointer; }
+.boton { display: flex; align-items: center; justify-content: center; min-height: 58px; border-radius: 16px; border: 0; background: var(--primario); color: #fff; font-weight: 600; font-size: 17px; width: 100%; }
+.boton:active { background: var(--primario-osc); }
+.boton:disabled { background: var(--apagado); color: var(--suave); }
+.enlace { background: none; border: 0; color: var(--primario); font-weight: 600; min-height: 44px; padding: 0 4px; text-decoration: underline; }
+.boton-camara { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 56px; border-radius: 16px; border: 2px dashed var(--primario); color: var(--primario); font-weight: 600; font-size: 16px; background: #fff; width: 100%; }
+.camara { display: flex; flex-direction: column; gap: 8px; }
+.vista-foto { display: flex; align-items: center; gap: 12px; }
+.vista-foto img { width: 96px; height: 128px; object-fit: cover; border-radius: 10px; border: 1px solid var(--linea); }
+
+/* Avisos y estado */
+.aviso-error { background: #FEF3F2; color: var(--error); border: 1px solid #FECDCA; border-radius: 12px; padding: 10px 12px; font-weight: 600; font-size: 15px; }
+.estado { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--ok-texto); }
+.estado .punto { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+.estado[data-estado="guardando"] { color: var(--suave); }
+.estado[data-estado="guardando"] .punto { background: var(--suave); }
+.estado[data-estado="sin_senal"] { color: #9A3412; }
+.estado[data-estado="sin_senal"] .punto { background: #EA580C; }
+
+/* Planilla */
+table.planilla { width: 100%; border-collapse: collapse; background: #fff; border-radius: 16px; overflow: hidden; font-variant-numeric: tabular-nums; }
+.planilla caption { text-align: left; font-weight: 700; padding: 0 0 8px; }
+.planilla th, .planilla td { padding: 8px 10px; border-bottom: 1px solid var(--gris); text-align: left; }
+.planilla thead th { font-size: 13px; color: var(--suave); font-weight: 600; }
+.planilla tbody th { font-weight: 600; }
+.planilla tbody th small { display: block; color: var(--suave); font-weight: 400; font-size: 13px; }
+.planilla .num { text-align: right; white-space: nowrap; }
+.planilla tfoot th, .planilla tfoot td { font-size: 17px; border-bottom: 0; }
+input.cantidad { width: 72px; height: 44px; border-radius: 10px; border: 1px solid var(--borde); text-align: center; font: 600 18px Inter, system-ui, sans-serif; }
