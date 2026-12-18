@@ -32,6 +32,7 @@ function textoAlerta(a: Resumen['alertas'][number]): string {
     case 'proveedor_nuevo': return `${d.quien} creó el proveedor ${d.proveedor}`;
     case 'pago_turno_doble': return `${d.quien} pagó otro turno hoy a ${d.persona} (${pesos(d.valor as number)}): ya tenía un pago de turno este día`;
     case 'pago_turno_propio': return `${d.quien} se pagó su propio turno: ${pesos(d.valor as number)}`;
+    case 'correccion_turno_cerrado': return `${d.quien} corrigió un registro de un turno ya cerrado: ${pesos(d.antes as number)} → ${pesos(d.despues as number)}`;
     case 'producto_nuevo': return `${d.quien} creó el producto ${d.producto} a ${pesos(d.precio as number)}: revisa el precio y la categoría`;
     default: return a.tipo;
   }
@@ -78,17 +79,26 @@ export async function pantallaInicioDueno(cont: HTMLElement): Promise<void> {
     el('h2', {}, `Correcciones pedidas (${r.correcciones.length})`),
     ...(r.correcciones.length ? r.correcciones.map((c) => {
       const caja = tarjeta(el('p', {}, `${c.quien}: ${c.motivo}`), el('small', {}, `${fecha(c.fecha)} ${hora(c.fecha)}`));
-      caja.append(boton('Anular el registro', async () => {
-        const m = await pedirMotivo(caja, 'Motivo de la anulación');
-        if (!m) return;
-        await consultar('decidir', { p_tabla: c.tabla, p_registro: c.registro, p_accion: 'anular', p_motivo: m });
-        ir('inicio');
-      }, 'enlace'));
+      caja.append(c.tabla === 'movimientos' || c.tabla === 'ajustes'
+        ? boton('Ver, corregir o anular', () => ir('registro', { tabla: c.tabla, id: c.registro }), 'enlace')
+        : boton('Anular el registro', async () => {
+          const m = await pedirMotivo(caja, 'Motivo de la anulación');
+          if (!m) return;
+          await consultar('decidir', { p_tabla: c.tabla, p_registro: c.registro, p_accion: 'anular', p_motivo: m });
+          ir('inicio');
+        }, 'enlace'));
       return caja;
     }) : [vacio('Sin pedidos de corrección.')]),
     el('div', { clase: 'mov-cab' }, el('h2', {}, `Alertas (${r.alertas.length})`),
       r.alertas.length ? boton('Marcar todas como vistas', async () => { await consultar('marcar_alertas_vistas', { p_ids: r.alertas.map((a) => a.id) }); ir('inicio'); }, 'enlace mini') : null),
-    ...(r.alertas.length ? r.alertas.map((a) => el('div', { clase: 'mov' },
-      el('span', {}, textoAlerta(a)), el('small', { clase: 'ayuda' }, `${a.sede ?? ''} · ${hora(a.fecha)}`))) : [vacio('Sin alertas nuevas.')]),
+    ...(r.alertas.length ? r.alertas.map((a) => {
+      const contenido = [el('span', {}, textoAlerta(a)), el('small', { clase: 'ayuda' }, `${a.sede ?? ''} · ${fecha(a.fecha)} ${hora(a.fecha)}`)];
+      // 006 FR-010: la alerta abre el registro (ver, marcar vista, corregir, anular)
+      if (a.registro && (a.tabla === 'movimientos' || a.tabla === 'ajustes'))
+        return el('button', { clase: 'mov mov-toque', atributos: { type: 'button' }, al: { click: () => ir('registro', { tabla: a.tabla!, id: a.registro!, alerta: a.id }) } }, ...contenido);
+      if (a.registro && a.tabla === 'cierres')
+        return el('button', { clase: 'mov mov-toque', atributos: { type: 'button' }, al: { click: async () => { await consultar('marcar_alertas_vistas', { p_ids: [a.id] }); ir('cierres', { id: a.registro! }); } } }, ...contenido);
+      return el('div', { clase: 'mov' }, ...contenido);
+    }) : [vacio('Sin alertas nuevas.')]),
   );
 }
