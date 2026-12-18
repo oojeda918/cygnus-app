@@ -170,3 +170,35 @@ small { font-size: 16px; }
 .semaforo, .estado-chip { white-space: nowrap; }
 .mov-cab h2 { flex-shrink: 0; }
 .mov-cab > strong { min-width: 0; }
+
+/* ── Ronda 13: buscador en el campo, mosaicos, pago y líneas de compra ── */
+.caja-buscador { position: relative; }
+.caja-buscador input.buscador { padding-right: 52px; }
+input.buscador.lleno { font-weight: 600; background: var(--primario-claro); border-color: var(--primario); }
+.limpiar-busqueda { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 44px; height: 44px; border: 0; background: transparent; font-size: 20px; color: var(--suave); }
+.sugerencias { display: flex; flex-direction: column; max-height: 55dvh; overflow-y: auto; border: 1px solid var(--borde); border-radius: 12px; background: #fff; box-shadow: 0 8px 24px rgba(20, 22, 26, .12); }
+.sugerencias .opcion { padding: 12px 14px; }
+.opcion.crear, .tecla-producto.crear { color: var(--primario); font-weight: 700; }
+.tecla-producto.crear { border-style: dashed; border-color: var(--primario); }
+.grupo-mosaicos { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 10px; }
+.grupo-mosaicos legend { font-weight: 700; padding: 0; margin-bottom: 8px; }
+.mosaicos { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.mosaico { min-height: 64px; padding: 8px 10px; border-radius: 14px; border: 2px solid var(--borde); background: #fff; font: 600 16px Inter, system-ui, sans-serif; color: var(--texto); text-align: center; line-height: 1.2; }
+.mosaico.activo { border-color: var(--primario); background: var(--primario-claro); color: var(--primario-osc); }
+.elegido { font-weight: 700; color: var(--primario-osc); }
+.chips.grandes .chip { min-height: 48px; padding: 0 18px; }
+.opciones-pago { display: flex; flex-direction: column; gap: 8px; }
+.opcion-pago { min-height: 52px; border-radius: 12px; border: 2px solid var(--borde); background: #fff; font: 600 16px Inter, system-ui, sans-serif; color: var(--texto); text-align: left; padding: 0 16px; }
+.opcion-pago.activo { border-color: var(--primario); background: var(--primario-claro); color: var(--primario-osc); }
+.stepper { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.stepper .paso { width: 48px; height: 48px; border-radius: 12px; border: 1px solid var(--borde); background: #fff; font-size: 24px; font-weight: 700; color: var(--texto); }
+.stepper input.cantidad { width: 72px; }
+.chip.paquete { font-weight: 700; color: var(--primario); border-color: var(--primario); min-height: 48px; }
+.papelera { border: 0; background: transparent; color: var(--error); font: 600 16px Inter, system-ui, sans-serif; min-height: 44px; padding: 0 4px; }
+.ayuda.sube { color: #9A3412; font-weight: 600; }
+.nuevo-producto { border: 2px dashed var(--primario); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.teclas-productos, .mosaicos { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.mosaicos { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.tecla-producto, .mosaico { overflow-wrap: anywhere; hyphens: auto; }
+.teclas-productos { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.tecla-producto, .mosaico { hyphens: manual; overflow-wrap: break-word; }

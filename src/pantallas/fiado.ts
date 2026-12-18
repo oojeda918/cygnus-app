@@ -21,18 +21,20 @@ export async function pantallaFiado(cont: HTMLElement, params: URLSearchParams):
   const lineas: LineaFiado[] = [];
   const id = uuid();
 
-  const cliente = campoBuscable('Cliente', c.clientes.filter((x) => x.activo).map((x) => ({ valor: x.id, texto: x.nombre, detalle: x.celular ?? undefined })));
-  const nuevoNombre = campo('Nombre');
-  const nuevoCel = campo('Celular', { modo: 'tel' });
   let clienteNuevo: { id: string; nombre: string; celular: string } | null = null;
-  const nuevo = el('details', { clase: 'discreto' }, el('summary', {}, '+ Cliente nuevo'), nuevoNombre.raiz, nuevoCel.raiz,
-    botonConAviso('Crear cliente', async () => {
-      if (!nuevoNombre.valor()) throw new Error('Escribe el nombre.');
-      clienteNuevo = { id: uuid(), nombre: nuevoNombre.valor(), celular: nuevoCel.valor() };
-      await enviar('crear_cliente', { p_id: clienteNuevo.id, p_nombre: clienteNuevo.nombre, p_celular: clienteNuevo.celular || null }, 'Cliente nuevo');
-      c.clientes.push({ id: clienteNuevo.id, nombre: clienteNuevo.nombre, celular: clienteNuevo.celular || null, cupo: null, activo: true });
-      nuevo.replaceChildren(aviso(`Cliente "${clienteNuevo.nombre}" creado.`, 'ok'));
-    }, 'boton secundario').raiz);
+  const cliente = campoBuscable('Cliente', c.clientes.filter((x) => x.activo).map((x) => ({ valor: x.id, texto: x.nombre, detalle: x.celular ?? undefined })), {
+    textoVacio: 'Escribe el nombre del cliente',
+    crear: async (nombre) => {
+      clienteNuevo = { id: uuid(), nombre, celular: '' };
+      await enviar('crear_cliente', { p_id: clienteNuevo.id, p_nombre: nombre, p_celular: null }, 'Cliente nuevo');
+      c.clientes.push({ id: clienteNuevo.id, nombre, celular: null, cupo: null, activo: true });
+      celular.raiz.hidden = false;
+      return { valor: clienteNuevo.id, texto: nombre, detalle: 'Nuevo' };
+    },
+    alElegir: (o) => { if (o.valor !== clienteNuevo?.id) celular.raiz.hidden = true; },
+  });
+  const celular = campo('Celular del cliente nuevo (para WhatsApp, opcional)', { modo: 'tel' });
+  celular.raiz.hidden = true;
 
   const cuenta = el('div', { clase: 'cuenta-fiado' });
   const total = el('strong', { clase: 'num' });
@@ -79,14 +81,14 @@ export async function pantallaFiado(cont: HTMLElement, params: URLSearchParams):
     }, 'boton secundario'));
 
   const guardar = botonConAviso('Guardar fiado', async () => {
-    const cli = clienteNuevo?.id ?? cliente.valor();
+    const cli = cliente.valor();
     if (!cli) throw new Error('FALTA_CLIENTE');
     if (!lineas.length) throw new Error('SIN_LINEAS');
     const r = await enviar<{ valor: number }>('registrar_fiado', { p: { id, turno, cliente: cli,
       lineas: lineas.map((l) => l.producto ? { producto: l.producto, cantidad: l.cantidad } : { concepto: l.concepto, cantidad: l.cantidad, precio: l.precio }) } },
       `Fiado ${total.textContent}`);
-    const cel = clienteNuevo?.celular ?? c.clientes.find((x) => x.id === cli)?.celular;
-    const nombre = clienteNuevo?.nombre ?? c.clientes.find((x) => x.id === cli)?.nombre ?? '';
+    const cel = (cli === clienteNuevo?.id ? celular.valor() : null) || c.clientes.find((x) => x.id === cli)?.celular;
+    const nombre = c.clientes.find((x) => x.id === cli)?.nombre ?? '';
     const valor = r.estado === 'enviado' ? r.datos.valor : lineas.reduce((s, l) => s + l.precio * l.cantidad, 0);
     const detalle = lineas.map((l) => `${l.cantidad} ${l.nombre}`).join(', ');
     const texto = `Hola ${nombre}, quedó anotado un fiado por ${pesos(valor)} (${detalle}). Gracias.`;
@@ -99,7 +101,7 @@ export async function pantallaFiado(cont: HTMLElement, params: URLSearchParams):
 
   pintarCuenta();
   cont.replaceChildren(titulo('Fiado', volver),
-    tarjeta(cliente.raiz, nuevo),
+    tarjeta(cliente.raiz, celular.raiz),
     tarjeta(el('h2', {}, 'Toca lo que se lleva'), buscador, teclas, otro),
     tarjeta(el('h2', {}, 'Cuenta'), cuenta, el('div', { clase: 'fila total' }, el('span', {}, 'Total'), total)),
     guardar.raiz);

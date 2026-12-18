@@ -3,39 +3,48 @@ import { bolsillosSede, catalogo, parametro, personasSede, sedeActiva } from '..
 import { enviar } from '../app/envio';
 import { fotos } from '../app/fotos';
 import {
-  areaTexto, aviso, botonConAviso, campoBuscable, campoMonto, el, interruptor, pesos, selector, tarjeta, titulo, uuid,
+  areaTexto, aviso, botonConAviso, campoMonto, el, interruptor, mosaicos, pesos, selector, tarjeta, titulo, uuid,
   type CampoMonto, type Opcion,
 } from '../app/kit';
 import { ir } from '../app/rutas';
 import { conexion } from '../datos/cliente';
 
-/** Reparte un valor entre bolsillos. Si solo se usa uno, se llena solo con el total. */
-export function pagosMixtos(titulo: string, bolsillos = bolsillosSede(), parcial = false) {
+/** ¿De qué bolsillo salió la plata? Por defecto uno solo (Efectivo ya elegido); con un enlace para
+ * repartir entre varios (R13-5). pagos() devuelve [{bolsillo, valor}] que suman el total. */
+export function pagosMixtos(titulo: string, bolsillos = bolsillosSede()) {
   let total = 0;
-  let tocado = false;
+  let varios = false;
+  let uno = bolsillos[0]?.id ?? '';
   const campos = new Map<string, CampoMonto>();
   const resumen = el('p', { clase: 'resumen-pagos', atributos: { 'aria-live': 'polite' } });
   const pintarResumen = () => {
     const suma = [...campos.values()].reduce((s, c) => s + (c.valor() ?? 0), 0);
     const dif = total - suma;
-    resumen.textContent = dif === 0 ? '' : dif > 0 ? (parcial ? `Queda debiendo ${pesos(dif)} al proveedor` : `Falta repartir ${pesos(dif)}`) : `Te pasaste ${pesos(-dif)}`;
-    resumen.className = `resumen-pagos ${dif === 0 ? '' : parcial && dif > 0 ? 'info' : 'mal'}`;
+    resumen.textContent = !varios || dif === 0 ? '' : dif > 0 ? `Falta repartir ${pesos(dif)}` : `Te pasaste ${pesos(-dif)}`;
+    resumen.className = `resumen-pagos ${varios && dif !== 0 ? 'mal' : ''}`;
   };
-  for (const b of bolsillos) {
-    campos.set(b.id, campoMonto({ etiqueta: b.nombre, alCambiar: () => { tocado = true; pintarResumen(); } }));
-  }
-  const primero = bolsillos[0];
+  for (const b of bolsillos) campos.set(b.id, campoMonto({ etiqueta: b.nombre, alCambiar: pintarResumen }));
+  const chips = el('div', { clase: 'chips grandes', atributos: { role: 'radiogroup', 'aria-label': titulo } });
+  const pintarChips = () => chips.replaceChildren(...bolsillos.map((b) => el('button', {
+    clase: `chip ${b.id === uno ? 'activo' : ''}`, atributos: { type: 'button', role: 'radio', 'aria-checked': String(b.id === uno) },
+    al: { click: () => { uno = b.id; pintarChips(); } } }, b.nombre)));
+  pintarChips();
+  const rejilla = el('div', { clase: 'rejilla-pagos', atributos: { hidden: '' } }, ...[...campos.values()].map((c) => c.raiz));
+  const alternar = el('button', { clase: 'enlace mini', atributos: { type: 'button' } }, 'Repartir entre varios bolsillos');
+  alternar.addEventListener('click', () => {
+    varios = !varios;
+    rejilla.hidden = !varios;
+    chips.hidden = varios;
+    alternar.textContent = varios ? 'Pagar con un solo bolsillo' : 'Repartir entre varios bolsillos';
+    if (varios) for (const [id, c] of campos) c.fijar(id === uno ? (total || null) : null);
+    pintarResumen();
+  });
   return {
-    raiz: el('fieldset', { clase: 'pagos' }, el('legend', {}, titulo), el('p', { clase: 'ayuda' }, parcial ? 'Escribe solo lo que pagaste. Lo que falte queda como cuenta por pagar.' : 'Si se pagó con varios, reparte el valor.'),
-      el('div', { clase: 'rejilla-pagos' }, ...[...campos.values()].map((c) => c.raiz)), resumen),
-    fijarTotal(v: number | null) {
-      total = v ?? 0;
-      if (!tocado && primero) {
-        for (const [id, c] of campos) c.fijar(id === primero.id ? (v || null) : null);
-      }
-      pintarResumen();
-    },
-    pagos: () => [...campos].map(([bolsillo, c]) => ({ bolsillo, valor: c.valor() ?? 0 })).filter((p) => p.valor > 0),
+    raiz: el('fieldset', { clase: 'pagos' }, el('legend', {}, titulo), chips, rejilla, resumen, alternar),
+    fijarTotal(v: number | null) { total = v ?? 0; pintarResumen(); },
+    pagos: () => varios
+      ? [...campos].map(([bolsillo, c]) => ({ bolsillo, valor: c.valor() ?? 0 })).filter((p) => p.valor > 0)
+      : total > 0 && uno ? [{ bolsillo: uno, valor: total }] : [],
   };
 }
 
@@ -57,20 +66,20 @@ export async function pantallaGasto(cont: HTMLElement, params: URLSearchParams):
   const turno = params.get('turno')!;
   const c = catalogo();
   const grupos = new Map(c.grupos.map((g) => [g.id, g.nombre]));
+  const orden = new Map(c.grupos.map((g) => [g.id, g.orden]));
   const opciones: Opcion[] = c.categoriasSalida
     .filter((x) => !x.archivada && !['compra', 'pago_turno', 'vale', 'incentivo', 'pago_proveedor'].includes(x.rol_sistema ?? ''))
+    .sort((a, b) => (orden.get(a.grupo_id) ?? 99) - (orden.get(b.grupo_id) ?? 99))
     .map((x) => ({ valor: x.id, texto: x.nombre, detalle: grupos.get(x.grupo_id) }));
   const frecuentes = await categoriasFrecuentes().catch(() => []);
   const concepto = areaTexto('Concepto', 'Ej.: 2 bolsas de hielo');
   const conceptoObligatorio = el('span', { clase: 'ayuda', atributos: { hidden: '' } }, 'En esta categoría el concepto es obligatorio.');
   let saleDeBase = false;
-  const categoria = campoBuscable('Categoría', opciones, {
-    frecuentes,
+  const categoria = mosaicos('Categoría', opciones, frecuentes, {
     alElegir: (o) => {
       const cs = c.categoriasSalida.find((x) => x.id === o.valor);
       conceptoObligatorio.hidden = !cs?.exige_concepto;
-      const retiro = cs?.rol_sistema === 'retiro_dueno';
-      base.raiz.hidden = !retiro;
+      base.raiz.hidden = cs?.rol_sistema !== 'retiro_dueno';
     },
   });
   const pagos = pagosMixtos('¿De dónde salió la plata?');
@@ -91,7 +100,7 @@ export async function pantallaGasto(cont: HTMLElement, params: URLSearchParams):
     volverTurno();
   });
   cont.replaceChildren(titulo('Gasto', volverTurno),
-    tarjeta(categoria.raiz, valor.raiz, concepto.raiz, conceptoObligatorio, base.raiz),
+    tarjeta(categoria.raiz), tarjeta(valor.raiz, concepto.raiz, conceptoObligatorio, base.raiz),
     tarjeta(pagos.raiz), tarjeta(foto.raiz), guardar.raiz);
 }
 

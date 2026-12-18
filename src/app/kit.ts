@@ -68,45 +68,149 @@ export function selector(etiqueta: string, opciones: Opcion[], valor?: string): 
   return { raiz: el('div', { clase: 'campo' }, el('label', { atributos: { for: id } }, etiqueta), select), select, valor: () => select.value };
 }
 
-/** Campo que abre una hoja con buscador (categorías, productos…) y muestra arriba los más usados (ronda 10). */
-export function campoBuscable(etiqueta: string, opciones: Opcion[], op: { frecuentes?: string[]; alElegir?: (o: Opcion) => void; textoVacio?: string } = {}) {
+export interface OpBuscable {
+  frecuentes?: string[];
+  alElegir?: (o: Opcion) => void;
+  textoVacio?: string;
+  /** Si no está en la lista, ofrece "Crear «X»" ahí mismo (R13-7). Devuelve la opción creada. */
+  crear?: (texto: string) => Promise<Opcion | null>;
+  /** Para "agregar a una lista": después de elegir, el campo queda vacío y listo para otra búsqueda. */
+  limpiarAlElegir?: boolean;
+}
+
+const normalizar = (t: string) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+
+/** Buscador en el mismo campo (R13-8): se escribe directo y las sugerencias salen debajo.
+ * Al tocarlo sube a la parte de arriba de la pantalla para que el teclado no tape los resultados. */
+export function campoBuscable(etiqueta: string, opciones: Opcion[], op: OpBuscable = {}) {
   let elegido: Opcion | null = null;
   const id = nuevoId('busc');
-  const disparador = el('button', { clase: 'texto buscable', atributos: { type: 'button', id, 'aria-haspopup': 'dialog' } }, op.textoVacio ?? 'Elige…');
+  const idLista = `${id}-lista`;
+  const input = el('input', { clase: 'texto buscador', atributos: {
+    id, type: 'text', role: 'combobox', autocomplete: 'off', 'aria-autocomplete': 'list', 'aria-expanded': 'false', 'aria-controls': idLista,
+    placeholder: op.textoVacio ?? 'Escribe para buscar…', enterkeyhint: 'search' } });
+  input.autocapitalize = 'sentences';
+  const lista = el('div', { clase: 'sugerencias', atributos: { id: idLista, role: 'listbox', hidden: '' } });
+  const limpiar = el('button', { clase: 'limpiar-busqueda', atributos: { type: 'button', 'aria-label': 'Borrar y cerrar', hidden: '' } }, '✕');
+  const aviso = avisoError();
+
+  const cerrar = () => { lista.hidden = true; input.setAttribute('aria-expanded', 'false'); limpiar.hidden = !input.value; };
   const elegir = (o: Opcion) => {
-    elegido = o;
-    disparador.textContent = o.texto;
-    disparador.classList.add('lleno');
-    dialogo.close();
     op.alElegir?.(o);
+    if (op.limpiarAlElegir) {
+      input.value = '';
+      pintar();
+      input.focus();
+      return;
+    }
+    elegido = o;
+    input.value = o.texto;
+    input.classList.add('lleno');
+    cerrar();
+    input.blur();
   };
-  const buscador = el('input', { clase: 'texto', atributos: { type: 'search', placeholder: 'Buscar…', 'aria-label': 'Buscar' } });
-  const lista = el('div', { clase: 'lista-opciones' });
-  const pintar = () => {
-    const q = buscador.value.trim().toLowerCase();
-    lista.replaceChildren(...opciones
-      .filter((o) => !q || `${o.texto} ${o.detalle ?? ''}`.toLowerCase().includes(q))
-      .map((o) => el('button', { clase: 'opcion', atributos: { type: 'button' }, al: { click: () => elegir(o) } }, o.texto, o.detalle ? el('small', {}, o.detalle) : null)));
-  };
-  buscador.addEventListener('input', pintar);
-  const dialogo = el('dialog', { clase: 'hoja' },
-    el('div', { clase: 'hoja-cab' }, el('strong', {}, etiqueta), el('button', { clase: 'enlace', atributos: { type: 'button' }, al: { click: () => dialogo.close() } }, 'Cerrar')),
-    buscador, lista);
-  disparador.addEventListener('click', () => {
-    buscador.value = '';
+  const fila = (texto: string, detalle: string | undefined, accion: () => void, clase = 'opcion') =>
+    el('button', { clase, atributos: { type: 'button', role: 'option' },
+      al: { pointerdown: (e: Event) => e.preventDefault(), click: accion } }, texto, detalle ? el('small', {}, detalle) : null);
+  function pintar() {
+    const q = normalizar(input.value);
+    const coinciden = opciones.filter((o) => !q || normalizar(`${o.texto} ${o.detalle ?? ''}`).includes(q));
+    const filas: HTMLElement[] = coinciden.slice(0, 40).map((o) => fila(o.texto, o.detalle, () => elegir(o)));
+    const exacta = opciones.some((o) => normalizar(o.texto) === q);
+    if (op.crear && q && !exacta) {
+      const texto = input.value.trim();
+      filas.push(fila(`+ Crear «${texto}»`, coinciden.length ? undefined : 'No está en la lista', async () => {
+        aviso.mostrar(null);
+        try {
+          const nueva = await op.crear!(texto);
+          if (nueva) { opciones.push(nueva); elegir(nueva); }
+        } catch (e) { aviso.mostrar(mensajeError(e)); }
+      }, 'opcion crear'));
+    }
+    if (!filas.length) filas.push(el('p', { clase: 'vacio' }, 'Sin resultados.'));
+    lista.replaceChildren(...filas);
+    lista.hidden = false;
+    input.setAttribute('aria-expanded', 'true');
+    limpiar.hidden = false;
+  }
+  input.addEventListener('focus', () => {
+    if (elegido && input.value === elegido.texto) input.select();
     pintar();
-    dialogo.showModal();
-    buscador.focus();
+    setTimeout(() => input.scrollIntoView({ block: 'start', behavior: 'smooth' }), 250);
+  });
+  input.addEventListener('input', () => {
+    if (elegido) { elegido = null; input.classList.remove('lleno'); }
+    pintar();
+  });
+  input.addEventListener('blur', () => setTimeout(() => {
+    cerrar();
+    if (!elegido && !op.limpiarAlElegir) input.value = '';
+    else if (elegido) input.value = elegido.texto;
+  }, 120));
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { input.blur(); }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      (lista.querySelector('button.opcion') as HTMLButtonElement | null)?.click();
+    }
+  });
+  limpiar.addEventListener('pointerdown', (e) => e.preventDefault());
+  limpiar.addEventListener('click', () => {
+    input.value = '';
+    elegido = null;
+    input.classList.remove('lleno');
+    cerrar();
+    input.blur();
   });
   const frecuentes = (op.frecuentes ?? []).map((v) => opciones.find((o) => o.valor === v)).filter((o): o is Opcion => !!o).slice(0, 4);
   const chips = frecuentes.length
     ? el('div', { clase: 'chips' }, ...frecuentes.map((o) => el('button', { clase: 'chip', atributos: { type: 'button' }, al: { click: () => elegir(o) } }, o.texto)))
     : null;
   return {
-    raiz: el('div', { clase: 'campo' }, el('label', { atributos: { for: id } }, etiqueta), chips, disparador, dialogo),
+    raiz: el('div', { clase: 'campo buscable' }, el('label', { atributos: { for: id } }, etiqueta), chips,
+      el('div', { clase: 'caja-buscador' }, input, limpiar), lista, aviso.raiz),
+    input,
     valor: () => elegido?.valor ?? '',
     elegido: () => elegido,
-    fijar: (v: string) => { const o = opciones.find((x) => x.valor === v); if (o) { elegido = o; disparador.textContent = o.texto; disparador.classList.add('lleno'); } },
+    fijar: (v: string) => { const o = opciones.find((x) => x.valor === v); if (o) { elegido = o; input.value = o.texto; input.classList.add('lleno'); } },
+  };
+}
+
+/** Mosaicos grandes de las opciones más usadas y "Ver todas" con buscador (R13-4). */
+export function mosaicos(etiqueta: string, opciones: Opcion[], destacadas: string[], op: { alElegir?: (o: Opcion) => void; cantidad?: number } = {}) {
+  let elegido: Opcion | null = null;
+  const cantidad = op.cantidad ?? 8;
+  const arriba = [...destacadas.map((v) => opciones.find((o) => o.valor === v)).filter((o): o is Opcion => !!o),
+    ...opciones].filter((o, i, a) => a.findIndex((x) => x.valor === o.valor) === i).slice(0, cantidad);
+  const elegidoTxt = el('p', { clase: 'elegido', atributos: { 'aria-live': 'polite', hidden: '' } });
+  const rejilla = el('div', { clase: 'mosaicos' });
+  const marcar = () => {
+    for (const b of rejilla.querySelectorAll<HTMLButtonElement>('button.mosaico')) {
+      const activo = b.dataset.valor === elegido?.valor;
+      b.classList.toggle('activo', activo);
+      b.setAttribute('aria-pressed', String(activo));
+    }
+    const fuera = elegido && !arriba.some((o) => o.valor === elegido!.valor);
+    elegidoTxt.hidden = !fuera;
+    elegidoTxt.textContent = fuera ? `Elegiste: ${elegido!.texto}` : '';
+  };
+  const elegir = (o: Opcion) => { elegido = o; marcar(); todas.raiz.hidden = true; verTodas.hidden = false; op.alElegir?.(o); };
+  rejilla.append(...arriba.map((o) => {
+    const b = el('button', { clase: 'mosaico', atributos: { type: 'button', 'aria-pressed': 'false' }, al: { click: () => elegir(o) } }, o.texto);
+    b.dataset.valor = o.valor;
+    return b;
+  }));
+  const todas = campoBuscable('Buscar en todas', opciones, { alElegir: elegir, textoVacio: 'Escribe: hielo, aseo, gas…' });
+  todas.raiz.hidden = true;
+  const verTodas = el('button', { clase: 'enlace', atributos: { type: 'button' }, al: { click: () => {
+    todas.raiz.hidden = false;
+    verTodas.hidden = true;
+    todas.input.focus();
+  } } }, 'Ver todas las categorías');
+  return {
+    raiz: el('fieldset', { clase: 'campo grupo-mosaicos' }, el('legend', {}, etiqueta), rejilla, elegidoTxt, verTodas, todas.raiz),
+    valor: () => elegido?.valor ?? '',
+    elegido: () => elegido,
   };
 }
 

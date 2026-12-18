@@ -29,6 +29,7 @@ function textoAlerta(a: Resumen['alertas'][number]): string {
     case 'correccion_pedida': return `${d.quien} pide corregir: ${d.motivo}`;
     case 'cliente_nuevo': return `${d.quien} creó el cliente ${d.cliente}`;
     case 'proveedor_nuevo': return `${d.quien} creó el proveedor ${d.proveedor}`;
+    case 'producto_nuevo': return `${d.quien} creó el producto ${d.producto} a ${pesos(d.precio as number)}: revisa el precio y la categoría`;
     default: return a.tipo;
   }
 }
