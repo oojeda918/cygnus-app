@@ -2,6 +2,7 @@
 import { catalogo, elegirSede, nombreSede, productosSede, sedeActiva } from '../app/catalogo';
 import { consultar, enviar, fallidosMios, descartarFallido, pendientesMios } from '../app/envio';
 import { mensajeError } from '../app/errores';
+import { pantallaRecibo } from './movimientos';
 import { fotos } from '../app/fotos';
 import {
   areaTexto, aviso, boton, botonConAviso, campoMonto, cargando, el, fecha, fila, hora, pesos, tarjeta, titulo, uuid, vacio,
@@ -120,6 +121,7 @@ interface Mov {
   id: string; tipo: string; valor: number; creado_en: string; concepto: string | null; categoria_salida_id: string | null;
   persona_id: string | null; cliente_id: string | null; sale_de_base: boolean; va_a_base: boolean; fotos: string[];
   movimiento_pagos: { bolsillo_id: string; valor: number }[];
+  recibos: { movimiento_id: string } | { movimiento_id: string }[] | null;
 }
 
 const NOMBRE_TIPO: Record<string, string> = {
@@ -130,7 +132,7 @@ const NOMBRE_TIPO: Record<string, string> = {
 async function pantallaMiTurno(cont: HTMLElement, turno: string, info: InfoApertura): Promise<void> {
   const [{ data, error }, estados] = await Promise.all([
     conexion().from('movimientos')
-      .select('id,tipo,valor,creado_en,concepto,categoria_salida_id,persona_id,cliente_id,sale_de_base,va_a_base,fotos,movimiento_pagos(bolsillo_id,valor)')
+      .select('id,tipo,valor,creado_en,concepto,categoria_salida_id,persona_id,cliente_id,sale_de_base,va_a_base,fotos,movimiento_pagos(bolsillo_id,valor),recibos(movimiento_id)')
       .eq('turno_id', turno).order('creado_en', { ascending: false }),
     consultar<Record<string, { estado: string; correccion_pedida: boolean }>>('estado_movimientos', { p_turno: turno }),
   ]);
@@ -175,9 +177,14 @@ async function pantallaMiTurno(cont: HTMLElement, turno: string, info: InfoApert
       const bolsillos = m.movimiento_pagos.map((p) => c.bolsillos.find((b) => b.id === p.bolsillo_id)?.nombre).filter(Boolean).join(' + ');
       const detalle = [cat, quien, m.concepto, m.sale_de_base ? 'Sale de la base' : '', m.va_a_base ? 'Va a la base' : '', bolsillos].filter(Boolean).join(' · ');
       const chip = est && est.estado !== 'vigente' ? el('span', { clase: `estado-chip ${est.estado}` }, est.estado) : null;
+      // Ronda 18: pago de turno sin recibo por WhatsApp → marca y botón para enviarlo
+      const sinRecibo = m.tipo === 'pago_turno' && (Array.isArray(m.recibos) ? !m.recibos.length : !m.recibos);
+      const persona = c.personas.find((p) => p.id === m.persona_id);
+      const recibo = sinRecibo && persona ? el('span', {}, el('span', { clase: 'estado-chip pendiente' }, 'sin recibo'),
+        boton('Enviar recibo', () => pantallaRecibo(cont, { movimiento: m.id, enviado: true, persona, valor: m.valor, medios: bolsillos.replace(' + ', ' y '), fecha: m.creado_en }), 'enlace mini')) : null;
       return el('div', { clase: 'mov' },
         el('div', { clase: 'mov-cab' }, el('strong', {}, NOMBRE_TIPO[m.tipo] ?? m.tipo), el('span', { clase: 'num' }, `${m.tipo === 'entrada_base' ? '+' : ''}${pesos(m.valor)}`)),
-        el('div', { clase: 'mov-det' }, el('span', {}, `${hora(m.creado_en)} · ${detalle}`), chip,
+        el('div', { clase: 'mov-det' }, el('span', {}, `${hora(m.creado_en)} · ${detalle}`), chip, recibo,
           est?.correccion_pedida ? el('span', { clase: 'estado-chip pendiente' }, 'corrección pedida')
             : boton('Pedir corrección', () => ir('correccion', { id: m.id, turno }), 'enlace mini')));
     })) : vacio('Todavía no hay registros en este turno.'),
