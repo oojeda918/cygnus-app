@@ -112,6 +112,8 @@ details.tarjeta { background: #fff; border-radius: 16px; padding: 4px 16px 16px;
 .estado-chip.pendiente { background: var(--alerta); color: #9A3412; }
 .estado-chip.aprobado { background: #ECFDF3; color: var(--ok-texto); }
 .estado-chip.rechazado, .estado-chip.anulado { background: #FEF3F2; color: var(--error); }
+.estado-chip.corregido { background: #FFF6E5; color: #8A5300; }
+.acciones-registro { display: grid; gap: 10px; margin: 12px 0; }
 .fila { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 0; }
 .fila span:first-child { display: flex; flex-direction: column; }
 .fila small { color: var(--suave); font-size: 16px; }

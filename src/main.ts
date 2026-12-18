@@ -7,6 +7,7 @@ import { actual, vigilarInactividad } from './app/sesion';
 import { pantallaCierre, pantallaConteo, pantallaDinero, pantallaEvidencias, pantallaResultado, pantallaRevisar } from './pantallas/cierre';
 import { pantallaCompra } from './pantallas/compra';
 import { pantallaMas, pantallaMensajes, pantallaParametros } from './pantallas/dueno/ajustes';
+import { pantallaRegistro } from './pantallas/dueno/registro';
 import {
   pantallaBolsillos, pantallaCategorias, pantallaClientes, pantallaOrigenes, pantallaPersonas, pantallaProductos, pantallaProveedores,
 } from './pantallas/dueno/fichas';
@@ -42,6 +43,7 @@ registrar('resultado', pantallaResultado, 'cierre');
 registrar('micuenta', pantallaMiCuenta, 'micuenta');
 // Dueño
 registrar('inicio', pantallaInicioDueno, 'inicio');
+registrar('registro', pantallaRegistro, 'inicio');
 registrar('cierres', pantallaCierresDueno, 'cierres');
 registrar('cuentas', pantallaCuentas, 'cuentas');
 registrar('mas', pantallaMas, 'mas');

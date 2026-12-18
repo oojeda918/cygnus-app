@@ -1,11 +1,11 @@
 // Spec 005 · Cierres del dueño: lista y reporte FULL (venta en pesos, plata esperada, diferencia exacta, fotos, ubicación).
 import { catalogo } from '../../app/catalogo';
 import { consultar } from '../../app/envio';
-import { mensajeError } from '../../app/errores';
 import { verFoto } from '../../app/fotos';
 import {
- aviso, avisoUnico, boton, cargando, el, fecha, fila, hora, pedirMotivo, pesos, tarjeta, titulo, vacio } from '../../app/kit';
-import { ir } from '../../app/rutas';
+ aviso, boton, cargando, el, fecha, fila, hora, pesos, tarjeta, titulo, vacio } from '../../app/kit';
+import { avisarAlVolver, ir } from '../../app/rutas';
+import { decisionDiferencia, textoDecision } from './registro';
 
 interface ItemCierre { cierre: string; sede: string; fecha: string; enviado_en: string; responsable: string; cerrado_por: string; por_otra_persona: boolean; venta: number; diferencia: number; semaforo: string; decision: string | null }
 
@@ -54,23 +54,16 @@ async function detalle(cont: HTMLElement, id: string): Promise<void> {
   const r = await consultar<Reporte>('reporte_cierre', { p_cierre: id });
   const dinero = r.dinero.reduce((s, d) => s + d.valor, 0);
   const decisiones = el('div');
-  if (r.diferencia < 0 && !r.decision) {
-    decisiones.append(tarjeta(el('h2', {}, `¿Qué hacemos con el faltante de ${pesos(-r.diferencia)}?`),
-      el('div', { clase: 'botones-par' },
-        boton(`Cargar a ${r.responsable.split(' ')[0]}`, async () => {
-          try { await consultar('decidir_diferencia', { p_cierre: r.cierre, p_ajuste: null, p_decision: 'cargar_nomina', p_motivo: null }); ir('cierres', { id }); }
-          catch (e) { avisoUnico(decisiones, mensajeError(e), 'alerta', true); }
-        }),
-        boton('Lo asumo yo', async () => {
-          await consultar('decidir_diferencia', { p_cierre: r.cierre, p_ajuste: null, p_decision: 'asumir', p_motivo: null });
-          ir('cierres', { id });
-        }, 'boton secundario'))));
+  // 006 FR-012: faltante o sobrante, motivo obligatorio y a quién se carga
+  if (r.diferencia !== 0 && !r.decision) {
+    decisiones.append(decisionDiferencia({ cierre: r.cierre, faltante: -r.diferencia, responsable: r.responsable,
+      alListo: () => { avisarAlVolver('✓ Decisión guardada.'); ir('cierres', { id }); } }));
   }
   cont.replaceChildren(
     titulo(`${r.sede} · ${fecha(r.fecha)}`, () => ir('cierres')),
     el('div', { clase: `resultado ${r.semaforo}` }, el('strong', {}, textoDif(r.diferencia)), el('span', {}, `Responsable: ${r.responsable}`)),
     r.por_otra_persona ? tarjeta(aviso(`Cerrado por ${r.cerrado_por} (otra persona).`, 'alerta'), fotosDiferidas(r.evidencias)) : el('span'),
-    r.decision ? aviso(r.decision.decision === 'cargar_nomina' ? 'Faltante cargado a la nómina.' : 'Faltante asumido por el dueño.', 'ok') : decisiones,
+    r.decision ? aviso(textoDecision(r.decision), 'ok') : decisiones,
     tarjeta(el('h2', {}, 'Cuadre'),
       ...r.dinero.map((d) => fila(d.bolsillo, pesos(d.valor))),
       fila('Plata declarada', pesos(dinero), 'fila total'),
@@ -100,12 +93,7 @@ async function detalle(cont: HTMLElement, id: string): Promise<void> {
           m.estado !== 'vigente' ? el('span', { clase: `estado-chip ${m.estado}` }, m.estado) : null),
         m.lat && m.lon ? el('a', { clase: 'enlace mini', atributos: { href: `https://maps.google.com/?q=${m.lat},${m.lon}`, target: '_blank', rel: 'noopener' } }, 'Ver ubicación') : null,
         fotosDiferidas(m.fotos ?? []));
-      if (m.estado !== 'anulado') caja.append(boton('Anular', async () => {
-        const motivo = await pedirMotivo(caja, 'Motivo de la anulación');
-        if (!motivo) return;
-        await consultar('decidir', { p_tabla: 'movimientos', p_registro: m.id, p_accion: 'anular', p_motivo: motivo });
-        ir('cierres', { id });
-      }, 'enlace mini'));
+      if (m.estado !== 'anulado' && m.estado !== 'corregido') caja.append(boton('Ver, corregir o anular', () => ir('registro', { tabla: 'movimientos', id: m.id, volver: 'cierres' }), 'enlace mini'));
       return caja;
     })), (r.movimientos ?? []).length ? null : vacio('Sin movimientos.')),
     (r.ajustes ?? []).length ? tarjeta(el('h2', {}, 'Ajustes'), ...(r.ajustes ?? []).map((a) => el('div', { clase: 'mov' },
