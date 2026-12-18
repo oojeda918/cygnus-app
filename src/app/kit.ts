@@ -362,3 +362,15 @@ export function listaConFicha<T>(items: T[], op: { fila: (x: T) => FilaFicha; fi
   pintar();
   return el('section', { clase: 'tarjeta' }, filtro, lista);
 }
+
+/** Botones grandes de una sola elección (E2). Sin nada marcado al inicio: la respuesta se elige a propósito. */
+export function botonesRadio(etiqueta: string, opciones: Opcion[], alElegir?: (o: Opcion) => void) {
+  let elegido: Opcion | null = null;
+  const grupo = el('div', { clase: 'opciones-pago', atributos: { role: 'radiogroup', 'aria-label': etiqueta } });
+  const pintar = () => grupo.replaceChildren(...opciones.map((o) => el('button', {
+    clase: `opcion-pago ${elegido?.valor === o.valor ? 'activo' : ''}`,
+    atributos: { type: 'button', role: 'radio', 'aria-checked': String(elegido?.valor === o.valor) },
+    al: { click: () => { elegido = o; pintar(); alElegir?.(o); } } }, o.texto)));
+  pintar();
+  return { raiz: el('div', { clase: 'campo' }, el('p', { clase: 'etiqueta' }, etiqueta), grupo), elegido: () => elegido };
+}

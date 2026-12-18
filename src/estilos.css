@@ -250,3 +250,7 @@ html, body { overflow-anchor: none; }
 .ficha { display: flex; flex-direction: column; gap: 12px; padding: 12px 0 18px; border-bottom: 2px solid var(--gris); }
 .cambios { display: flex; flex-direction: column; gap: 6px; font-size: 16px; }
 .cambios p { margin: 0; }
+/* 006 FR-005: registro de Mi turno tocable */
+.mov-toque { display: block; width: 100%; background: none; border: 0; padding: 0; text-align: left; font: inherit; color: inherit; cursor: pointer; min-height: 44px; }
+.mov-detalle { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; margin-top: 8px; border-top: 1px solid var(--gris); }
+.mov-detalle p { margin: 0; }

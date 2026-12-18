@@ -3,14 +3,28 @@ import { bolsillosNegocio, catalogo } from '../../app/catalogo';
 import { consultar } from '../../app/envio';
 import { mensajeError } from '../../app/errores';
 import {
- aviso, avisoUnico, boton, botonConAviso, campoMonto, cargando, el, fecha, fila, pesos, selector, tarjeta, titulo, uuid, vacio } from '../../app/kit';
-import { ir } from '../../app/rutas';
+ aviso, avisoUnico, boton, botonConAviso, campoMonto, cargando, el, fecha, fila, pesos, tarjeta, titulo, uuid, vacio } from '../../app/kit';
+import { fotos } from '../../app/fotos';
+import { textoRecibo } from '../../app/recibos';
+import { avisarAlVolver, ir } from '../../app/rutas';
 
 interface Debo {
   facturas: { factura: string; proveedor: string; celular: string | null; sede: string; numero: string | null; fecha: string; vence_el: string; total: number; pagado: number; saldo: number; vencida: boolean }[];
   fe_pendientes: { proveedor: string; cantidad: number; facturas: { factura: string; numero: string | null; fecha: string; total: number }[] }[];
 }
 interface Deben { cliente: string; nombre: string; celular: string | null; saldo: number; desde: string; vencido: boolean }
+
+/** Bolsillos como botones de una sola elección, el primero ya elegido (006 E3/FR-016). */
+function chipsBolsillo(etiqueta: string) {
+  const ops = bolsillosParaPagar();
+  let elegido = ops[0]?.valor ?? '';
+  const grupo = el('div', { clase: 'chips grandes', atributos: { role: 'radiogroup', 'aria-label': etiqueta } });
+  const pintar = () => grupo.replaceChildren(...ops.map((o) => el('button', {
+    clase: `chip ${o.valor === elegido ? 'activo' : ''}`, atributos: { type: 'button', role: 'radio', 'aria-checked': String(o.valor === elegido), title: o.detalle ?? '' },
+    al: { click: () => { elegido = o.valor; pintar(); } } }, o.texto)));
+  pintar();
+  return { raiz: el('div', { clase: 'campo' }, el('p', { clase: 'etiqueta' }, etiqueta), grupo), valor: () => elegido };
+}
 
 function bolsillosParaPagar() {
   const c = catalogo();
@@ -39,14 +53,16 @@ export async function pantallaCuentas(cont: HTMLElement, params: URLSearchParams
         el('p', { clase: 'ayuda' }, `${f.sede} · Factura ${f.numero ?? 's/n'} del ${fecha(f.fecha)} · ${f.vencida ? 'VENCIDA' : 'vence'} ${fecha(f.vence_el)} · total ${pesos(f.total)}, pagado ${pesos(f.pagado)}`));
       const form = el('div', { atributos: { hidden: '' } });
       const valor = campoMonto({ etiqueta: 'Valor del abono', valor: f.saldo });
-      const bolsillo = selector('¿De dónde sale?', bolsillosParaPagar());
+      const bolsillo = chipsBolsillo('¿De dónde sale la plata?');
+      const foto = fotos('Foto del comprobante (opcional)');
       const id = uuid();
-      form.append(valor.raiz, bolsillo.raiz, botonConAviso('Registrar pago', async () => {
+      form.append(valor.raiz, bolsillo.raiz, foto.raiz, botonConAviso('Registrar pago', async () => {
         if (!bolsillo.valor()) throw new Error('BOLSILLO_INVALIDO');
-        await consultar('pagar_factura', { p_id: id, p_factura: f.factura, p_valor: valor.valor(), p_bolsillo: bolsillo.valor(), p_fotos: [] });
+        await consultar('pagar_factura', { p_id: id, p_factura: f.factura, p_valor: valor.valor(), p_bolsillo: bolsillo.valor(), p_fotos: foto.rutas() });
+        avisarAlVolver(`✓ Pago de ${pesos(valor.valor() ?? 0)} a ${f.proveedor} registrado.`);
         ir('cuentas', { ver: 'debo' });
       }).raiz);
-      caja.append(boton('Abonar', () => { form.hidden = !form.hidden; }, 'enlace'), form);
+      caja.append(boton('Registrar pago', () => { form.hidden = !form.hidden; }, 'enlace'), form);
       return caja;
     }) : [vacio('No debes nada.')]),
     el('h2', {}, 'Facturas electrónicas por recibir'),
@@ -72,16 +88,20 @@ async function meDeben(cont: HTMLElement, pestanas: HTMLElement): Promise<void> 
         el('p', { clase: 'ayuda' }, `Desde ${fecha(c.desde)}${c.vencido ? ' · VENCIDO' : ''}`));
       const numero = (c.celular ?? '').replace(/\D/g, '');
       if (numero) {
-        const texto = `Hola ${c.nombre}, te recordamos que tienes un saldo de ${pesos(c.saldo)} en fiados. ¡Gracias!`;
+        const texto = textoRecibo('cobro_fiado', { nombre: c.nombre.split(' ')[0] ?? c.nombre, valor: pesos(c.saldo), sede: catalogo().sedes.filter((x) => x.activa).map((x) => x.nombre).join(' o '), fecha: fecha(c.desde), medio: '', dueno: '', detalle: '' });
         caja.append(el('a', { clase: 'enlace', atributos: { href: `https://wa.me/${numero.length === 10 ? `57${numero}` : numero}?text=${encodeURIComponent(texto)}`, target: '_blank', rel: 'noopener' } }, 'Recordar por WhatsApp'));
+      } else {
+        caja.append(el('p', { clase: 'ayuda' }, 'Sin celular: anótalo en Más → Clientes para poder recordarle por WhatsApp.'));
       }
       const form = el('div', { atributos: { hidden: '' } });
       const valor = campoMonto({ etiqueta: 'Valor del abono', valor: c.saldo });
-      const bolsillo = selector('¿A dónde entró?', bolsillosParaPagar());
+      const bolsillo = chipsBolsillo('¿A dónde entró la plata?');
+      const foto = fotos('Foto del comprobante (opcional)');
       const id = uuid();
-      form.append(valor.raiz, bolsillo.raiz, botonConAviso('Registrar abono', async () => {
+      form.append(valor.raiz, bolsillo.raiz, foto.raiz, botonConAviso('Registrar abono', async () => {
         if (!bolsillo.valor()) throw new Error('BOLSILLO_INVALIDO');
-        await consultar('registrar_abono', { p_id: id, p_cliente: c.cliente, p_valor: valor.valor(), p_bolsillo: bolsillo.valor(), p_fotos: [] });
+        await consultar('registrar_abono', { p_id: id, p_cliente: c.cliente, p_valor: valor.valor(), p_bolsillo: bolsillo.valor(), p_fotos: foto.rutas() });
+        avisarAlVolver(`✓ Abono de ${pesos(valor.valor() ?? 0)} de ${c.nombre} registrado.`);
         ir('cuentas', { ver: 'deben' });
       }).raiz);
       caja.append(boton('Registrar abono', () => { form.hidden = !form.hidden; }, 'enlace'), form);
