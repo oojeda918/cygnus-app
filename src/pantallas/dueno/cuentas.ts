@@ -2,7 +2,8 @@
 import { bolsillosNegocio, catalogo } from '../../app/catalogo';
 import { consultar } from '../../app/envio';
 import { mensajeError } from '../../app/errores';
-import { aviso, boton, botonConAviso, campoMonto, cargando, el, fecha, fila, pesos, selector, tarjeta, titulo, uuid, vacio } from '../../app/kit';
+import {
+ aviso, avisoUnico, boton, botonConAviso, campoMonto, cargando, el, fecha, fila, pesos, selector, tarjeta, titulo, uuid, vacio } from '../../app/kit';
 import { ir } from '../../app/rutas';
 
 interface Debo {
@@ -54,7 +55,7 @@ export async function pantallaCuentas(cont: HTMLElement, params: URLSearchParams
         const linea = el('div', { clase: 'fila' }, el('span', {}, `${f.numero ?? 's/n'} · ${fecha(f.fecha)} · ${pesos(f.total)}`));
         linea.append(boton('Llegó', async () => {
           try { await consultar('marcar_fe_recibida', { p_factura: f.factura, p_numero: null }); linea.replaceChildren(aviso('Marcada como recibida', 'ok')); }
-          catch (e) { linea.append(aviso(mensajeError(e), 'alerta')); }
+          catch (e) { avisoUnico(linea, mensajeError(e), 'alerta'); }
         }, 'enlace mini'));
         return linea;
       }))) : [vacio('Todas las facturas electrónicas llegaron.')]));

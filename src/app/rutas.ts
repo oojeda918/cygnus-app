@@ -21,8 +21,13 @@ export const volver = (ruta: string) => () => ir(ruta);
 
 let inicioPorDefecto = 'turno';
 let mensajePendiente: string | null = null;
-/** Mensaje que se muestra arriba de la próxima pantalla (en vez de alert). */
-export function avisarAlVolver(texto: string) { mensajePendiente = texto; }
+let resaltarPendiente: string | null = null;
+/** Mensaje verde arriba de la próxima pantalla (en vez de alert); `resaltar` ilumina la fila con ese data-id (spec 006 E7). */
+export function avisarAlVolver(texto: string, resaltar?: string) { mensajePendiente = texto; resaltarPendiente = resaltar ?? null; }
+/** Texto estándar al guardar: distingue si ya llegó al servidor o quedó en el celular esperando señal. */
+export function avisarGuardado(estado: 'enviado' | 'en_cola', que: string, resaltar?: string) {
+  avisarAlVolver(estado === 'enviado' ? `✓ ${que}` : `✓ ${que} Quedó en el celular y se envía solo cuando haya señal.`, resaltar);
+}
 export function fijarInicio(r: string) { inicioPorDefecto = r; }
 
 const raiz = () => document.getElementById('app')!;
@@ -52,8 +57,14 @@ export async function pintar(): Promise<void> {
   try {
     await r.pantalla(contenido, new URLSearchParams(query ?? ''));
     if (mensajePendiente) {
-      contenido.prepend(el('div', { clase: 'nota nota-ok', atributos: { role: 'status' } }, mensajePendiente));
+      const nota = el('div', { clase: 'nota nota-ok', atributos: { role: 'status' } }, mensajePendiente);
+      contenido.prepend(nota);
+      setTimeout(() => nota.remove(), 6000);
       mensajePendiente = null;
+    }
+    if (resaltarPendiente) {
+      contenido.querySelector(`[data-id="${CSS.escape(resaltarPendiente)}"]`)?.classList.add('recien');
+      resaltarPendiente = null;
     }
   } catch (e) {
     console.error(e);

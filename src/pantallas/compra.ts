@@ -272,8 +272,8 @@ export function pantallaCompra(cont: HTMLElement, params: URLSearchParams): void
       pagos: modoPago === 'nada' ? [] : pagos.pagos(), fe_recibida: feRecibida, envases_devueltos: 0, fotos: foto.rutas(),
       lat: u?.lat, lon: u?.lon, precision: u?.precision } }, `Compra ${pesos(t)}`);
     avisarAlVolver(r.estado === 'enviado' && r.datos.pendiente > 0
-      ? `Compra guardada. Quedan ${pesos(r.datos.pendiente)} por pagar al proveedor; el dueño ya fue avisado.`
-      : 'Compra guardada.');
+      ? `✓ Compra guardada. Quedan ${pesos(r.datos.pendiente)} por pagar al proveedor; el dueño ya fue avisado.`
+      : r.estado === 'enviado' ? '✓ Compra guardada.' : '✓ Compra guardada. Quedó en el celular y se envía solo cuando haya señal.', id);
     volver();
   });
 

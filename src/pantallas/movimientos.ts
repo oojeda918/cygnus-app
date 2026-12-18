@@ -8,7 +8,7 @@ import {
   areaTexto, aviso, boton, botonConAviso, campo, campoMonto, el, interruptor, mosaicos, pesos, selector, tarjeta, titulo, uuid,
   type CampoMonto, type Opcion,
 } from '../app/kit';
-import { ir } from '../app/rutas';
+import { avisarGuardado, ir } from '../app/rutas';
 import { conexion } from '../datos/cliente';
 
 /** ¿De qué bolsillo salió la plata? Por defecto uno solo (Efectivo ya elegido); con un enlace para
@@ -96,10 +96,11 @@ export async function pantallaGasto(cont: HTMLElement, params: URLSearchParams):
     if (!valor.valor()) throw new Error('VALOR_INVALIDO');
     foto.validar();
     const u = foto.ubicacion();
-    await enviar('registrar_movimiento', { p: { id, turno, tipo: 'gasto', categoria: categoria.valor(), valor: valor.valor(),
+    const r = await enviar('registrar_movimiento', { p: { id, turno, tipo: 'gasto', categoria: categoria.valor(), valor: valor.valor(),
       concepto: concepto.valor(), sale_de_base: saleDeBase, pagos: saleDeBase ? [] : pagos.pagos(), fotos: foto.rutas(),
       lat: u?.lat, lon: u?.lon, precision: u?.precision, hora_celular: new Date().toISOString() } },
       `Gasto ${categoria.elegido()?.texto ?? ''} ${pesos(valor.valor())}`);
+    avisarGuardado(r.estado, `Gasto de ${pesos(valor.valor())} guardado.`, id);
     volverTurno();
   });
   cont.replaceChildren(titulo('Gasto', volverTurno),
@@ -232,8 +233,9 @@ export function pantallaIncentivo(cont: HTMLElement, params: URLSearchParams): v
     if (!valor.valor()) throw new Error('VALOR_INVALIDO');
     foto.validar();
     const u = foto.ubicacion();
-    await enviar('registrar_movimiento', { p: { id, turno, tipo: 'incentivo', persona: persona.valor(), valor: valor.valor(), concepto: concepto.valor(),
+    const r = await enviar('registrar_movimiento', { p: { id, turno, tipo: 'incentivo', persona: persona.valor(), valor: valor.valor(), concepto: concepto.valor(),
       pagos: pagos.pagos(), fotos: foto.rutas(), lat: u?.lat, lon: u?.lon, precision: u?.precision } }, `Incentivo ${pesos(valor.valor())}`);
+    avisarGuardado(r.estado, `Incentivo de ${pesos(valor.valor())} guardado.`, id);
     volverTurno();
   });
   cont.replaceChildren(titulo('Incentivo', volverTurno), tarjeta(persona.raiz, concepto.raiz, valor.raiz), tarjeta(pagos.raiz), tarjeta(foto.raiz), guardar.raiz);
@@ -253,8 +255,9 @@ export function pantallaIngreso(cont: HTMLElement, params: URLSearchParams): voi
   const guardar = botonConAviso('Guardar ingreso', async () => {
     if (!valor.valor()) throw new Error('VALOR_INVALIDO');
     if (!concepto.valor()) throw new Error('FALTA_CONCEPTO');
-    await enviar('registrar_movimiento', { p: { id, turno, tipo: 'entrada_base', valor: valor.valor(), concepto: concepto.valor(),
+    const r = await enviar('registrar_movimiento', { p: { id, turno, tipo: 'entrada_base', valor: valor.valor(), concepto: concepto.valor(),
       va_a_base: vaABase, pagos: vaABase ? [] : pagos.pagos(), fotos: foto.rutas() } }, `Ingreso de plata ${pesos(valor.valor())}`);
+    avisarGuardado(r.estado, `Ingreso de ${pesos(valor.valor())} guardado.`, id);
     volverTurno();
   });
   cont.replaceChildren(titulo('Ingreso de plata', volverTurno),

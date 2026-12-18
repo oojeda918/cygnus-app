@@ -145,22 +145,25 @@ export async function pantallaConteo(cont: HTMLElement): Promise<void> {
   pintar();
   pintarResumen();
   guardarBorrador(t.turno, b);
+  // Spec 006 FR-007: el aviso de "hay más de lo que había" sale junto al botón; la pantalla no salta.
+  const avisoNeg = el('p', { clase: 'aviso-error', atributos: { role: 'alert', hidden: '' } });
+  const siguiente = boton(b.confirmadoNegativo ? 'Sí, está bien · Siguiente: la plata' : 'Siguiente: la plata', () => {
+    const negativas = Object.entries(b.contados).filter(([p, q]) => (sugeridos.get(p) ?? 0) - q < 0);
+    if (negativas.length && !b.confirmadoNegativo) {
+      const nombres = negativas.map(([p]) => catalogo().productos.find((x) => x.id === p)?.nombre).join(', ');
+      avisoNeg.textContent = `Hay más de lo que había en: ${nombres}. Revisa el conteo; si está bien, toca el botón otra vez.`;
+      avisoNeg.hidden = false;
+      siguiente.textContent = 'Sí, está bien · Siguiente: la plata';
+      b.confirmadoNegativo = true;
+      guardarBorrador(t.turno, b);
+      return;
+    }
+    ir('cierre-dinero');
+  });
   cont.replaceChildren(titulo('1 · Cuenta los productos', () => ir('cierre')),
     el('p', {}, 'Escribe cuántos quedan solo en los productos que cambiaron. Los demás quedan "sin cambio".'),
     buscador, lista, resumen,
-    boton('Siguiente: la plata', () => {
-      const negativas = Object.entries(b.contados).filter(([p, q]) => (sugeridos.get(p) ?? 0) - q < 0);
-      if (negativas.length && !b.confirmadoNegativo) {
-        const nombres = negativas.map(([p]) => catalogo().productos.find((x) => x.id === p)?.nombre).join(', ');
-        cont.prepend(el('div', { clase: 'aviso-error', atributos: { role: 'alert' } },
-          `Hay más de lo que había en: ${nombres}. Revisa. Si está bien, toca otra vez "Siguiente".`));
-        b.confirmadoNegativo = true;
-        guardarBorrador(t.turno, b);
-        window.scrollTo(0, 0);
-        return;
-      }
-      ir('cierre-dinero');
-    }));
+    avisoNeg, siguiente);
 }
 
 // ── Paso 2: la plata (a ciegas) ──
@@ -171,7 +174,7 @@ export async function pantallaDinero(cont: HTMLElement): Promise<void> {
   const conteo = await consultar<Conteo>('conteo_cierre', { p_turno: t.turno });
   const b = leerBorrador(t.turno, conteo.version);
   const bolsillos = bolsillosSede();
-  const campos = bolsillos.map((bo) => campoMonto({ etiqueta: bo.nombre === 'Efectivo' ? 'Efectivo de la venta (sin la base)' : bo.nombre,
+  const campos = bolsillos.map((bo) => campoMonto({ etiqueta: bo.es_efectivo ? `${bo.nombre} de la venta (sin la base)` : bo.nombre,
     valor: b.dinero[bo.id] ?? null,
     alCambiar: (v) => { if (v === null) delete b.dinero[bo.id]; else b.dinero[bo.id] = v; guardarBorrador(t.turno, b); } }));
   const motivo = areaTexto('¿Por qué dejas una base distinta?');

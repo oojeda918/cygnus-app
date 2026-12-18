@@ -4,7 +4,7 @@ import { cargarCatalogo, catalogo, elegirSede, nombreSede, sedeActiva } from '..
 import { consultar } from '../../app/envio';
 import { mensajeError } from '../../app/errores';
 import {
-  areaTexto, aviso, boton, botonConAviso, campo, campoMonto, el, fila, interruptor, pesos, selector, tarjeta, titulo, uuid, vacio,
+  areaTexto, aviso, avisoUnico, boton, botonConAviso, campo, campoMonto, el, fila, interruptor, pesos, selector, tarjeta, titulo, uuid, vacio,
 } from '../../app/kit';
 import { ESPACIOS, MENSAJES, llenar, type TipoRecibo } from '../../app/recibos';
 import { ir } from '../../app/rutas';
@@ -60,8 +60,9 @@ export function pantallaPersonas(cont: HTMLElement): void {
     await consultar('crear_persona', { p_id: uuid(), p_nombre: nombre.valor(), p_perfil: perfil.valor(), p_sede: sede.valor(),
       p_usuario: conUsuario ? usuario.valor().toLowerCase() : null, p_clave_temporal: conUsuario ? temporal : null, p_valor_turno: valorTurno.valor() });
     await cargarCatalogo();
-    cont.prepend(aviso(conUsuario ? `Creada. Usuario: ${usuario.valor().toLowerCase()} · contraseña temporal: ${temporal} (anótala; al entrar la cambiará).` : 'Creada.', 'ok'));
+    // Spec 006 FR-019: el aviso se pinta después de redibujar (antes se borraba al instante).
     pantallaPersonas(cont);
+    avisoUnico(cont, conUsuario ? `✓ ${nombre.valor()} creada. Usuario: ${usuario.valor().toLowerCase()} · contraseña temporal: ${temporal} (anótala; al entrar la cambiará).` : `✓ ${nombre.valor()} creada.`, 'ok', true);
   });
   const lista = c.personas.filter((p) => p.perfil !== 'dueno').map((p) => {
     const caja = tarjeta(el('div', { clase: 'mov-cab' }, el('strong', {}, p.nombre), el('small', {}, `${p.perfil} · ${nombreSede(p.sede_id ?? '')}`)),
@@ -72,8 +73,8 @@ export function pantallaPersonas(cont: HTMLElement): void {
         const nueva = claveTemporal();
         try {
           await consultar('reiniciar_clave', { p_persona: p.id, p_clave_temporal: nueva, p_usuario: null });
-          caja.append(aviso(`Contraseña temporal: ${nueva}. Sus celulares quedaron desconectados.`, 'ok'));
-        } catch (e) { caja.append(aviso(mensajeError(e), 'alerta')); }
+          avisoUnico(caja, `Contraseña temporal: ${nueva}. Sus celulares quedaron desconectados.`, 'ok');
+        } catch (e) { avisoUnico(caja, mensajeError(e), 'alerta'); }
       }, 'enlace mini'));
     } else if (p.perfil === 'administradora') {
       const u = campo('Usuario nuevo', { placeholder: 'ej. jenny' });
@@ -89,7 +90,7 @@ export function pantallaPersonas(cont: HTMLElement): void {
     }
     acciones.append(boton(p.activa ? 'Desactivar' : 'Activar', async () => {
       try { await consultar('cambiar_activa', { p_persona: p.id, p_activa: !p.activa }); await cargarCatalogo(); pantallaPersonas(cont); }
-      catch (e) { caja.append(aviso(mensajeError(e), 'alerta')); }
+      catch (e) { avisoUnico(caja, mensajeError(e), 'alerta'); }
     }, 'enlace mini'));
     caja.append(acciones);
     return caja;
@@ -130,7 +131,7 @@ export function pantallaProductos(cont: HTMLElement): void {
     const n = await consultar<number>('importar_precios', { p_desde: otras[0]!.id, p_hacia: sede });
     await cargarCatalogo();
     pantallaProductos(cont);
-    cont.prepend(aviso(`${n} productos importados con sus precios. Revisa y ajusta.`, 'ok'));
+    avisoUnico(cont, `${n} productos importados con sus precios. Revisa y ajusta.`, 'ok', true);
   }, 'boton secundario') : null;
 
   const precios = c.precios.filter((p) => p.sede_id === sede);
@@ -166,7 +167,7 @@ export function pantallaProductos(cont: HTMLElement): void {
           await conexion().from('presentaciones').insert({ negocio_id: neg, producto_id: p.id, nombre: `Paquete x${n}`, unidades: n });
         }
         await cargarCatalogo();
-        caja.append(aviso('Guardado', 'ok'));
+        avisoUnico(caja, '✓ Guardado.', 'ok');
       }, 'boton secundario');
       caja.append(m.raiz, enSede.raiz, fav.raiz, paq.raiz, guardar.raiz);
       return caja;
@@ -206,7 +207,7 @@ export function pantallaCategorias(cont: HTMLElement): void {
         boton('Renombrar', () => { form.hidden = !form.hidden; }, 'enlace mini'),
         fijo ? null : boton(x.archivada ? 'Activar' : 'Archivar', async () => {
           try { await escribir('categorias_salida', { archivada: !x.archivada }, x.id); pantallaCategorias(cont); }
-          catch (e) { caja.append(aviso(mensajeError(e), 'alerta')); }
+          catch (e) { avisoUnico(caja, mensajeError(e), 'alerta'); }
         }, 'enlace mini')));
       return el('div', {}, caja, form);
     }))));
@@ -280,9 +281,9 @@ export function pantallaParametros(cont: HTMLElement): void {
         const v = control ? control.valor() : Number(num!.valor());
         if (v === null || Number.isNaN(v)) return;
         const { error } = await conexion().from('parametros').upsert({ negocio_id: neg, sede_id: null, clave, valor: v }, { onConflict: 'negocio_id,sede_id,clave' });
-        if (error) { caja.append(aviso(mensajeError(error), 'alerta')); return; }
+        if (error) { avisoUnico(caja, mensajeError(error), 'alerta'); return; }
         await cargarCatalogo();
-        caja.append(aviso('Guardado', 'ok'));
+        avisoUnico(caja, '✓ Guardado.', 'ok');
       }, 'enlace mini'));
       return caja;
     }));
